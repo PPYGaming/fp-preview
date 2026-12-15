@@ -168,6 +168,11 @@
   }
 
   async function openPackFile(file) {
+    // only resource packs: this tool previews first-person resource packs, nothing else
+    if (!/\.mcpack$/i.test(file.name || '')) {
+      toast('Only .mcpack resource packs load here. "' + (file.name || 'that file') + '" is not one.');
+      return;
+    }
     try {
       const pack = await FPP.Pack.loadFile(file);
       await loadPack(pack, file.name);
