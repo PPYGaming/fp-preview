@@ -46,6 +46,9 @@
     const defs = faceDefs(w, h, d);
     let vi = 0;
     for (const f of defs) {
+      // a zero-thickness cube has its two flat faces on top of each other; drawing both would
+      // show the sprite twice (mirrored), so keep one face and let the material draw both sides
+      if (d <= 0.0001 && (f.name === 'south' || f.name === 'east' || f.name === 'west' || f.name === 'up' || f.name === 'down')) continue;
       let rect;
       const perFace = uvSpec && typeof uvSpec === 'object' && !Array.isArray(uvSpec);
       if (perFace) {
