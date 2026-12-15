@@ -37,7 +37,7 @@
     // Each of the seven vanilla items solved on its own, fitted to the game's own on-screen
     // envelope: height 0.667 of the frame, horizontal centre 0.813, vertical centre 0.670, long
     // axis 65 degrees with the tip up-right.
-    'minecraft:iron_sword': { position: [-19.6, -17.6, 22], rotation: [0, 0, -23.7], scale: 1.112 },
+    'minecraft:iron_sword': { position: [-19.6, -15.4, 22], rotation: [0, 0, -23.7], scale: 1.112 },
     'minecraft:bow': { position: [-20, -20.6, 22], rotation: [0, 0, -27.1], scale: 1.293 },
     'minecraft:crossbow': { position: [-15.1, -18.1, 22], rotation: [0, 0, -9.1], scale: 1.329 },
     'minecraft:iron_axe': { position: [-11.6, -21.7, 22], rotation: [0, 0, -3.9], scale: 1.768 },
