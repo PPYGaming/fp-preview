@@ -6,7 +6,7 @@
 <title>First-Person Pack Previewer — Minecraft Bedrock resource pack editor</title>
 <link rel="stylesheet" href="app.css">
 </head>
-<body data-view="stage">
+<body data-view="inspector">
 <div class="app">
 
   <header class="topbar">
@@ -107,7 +107,7 @@
             <button data-mount="hand" class="active">In hand</button>
             <button data-mount="free">Item only</button>
           </div>
-          <label class="check"><input type="checkbox" id="arm-visible"> Show arm (hidden in game for held items)</label>
+          <label class="check"><input type="checkbox" id="arm-visible" checked> Show arm (hidden in game for held items)</label>
         </div>
 
         <div class="group" id="variant-group">
@@ -224,8 +224,7 @@
   <!-- mobile tab bar -->
   <nav class="mobile-tabs">
     <button data-view="items">Items</button>
-    <button data-view="stage" class="active">View</button>
-    <button data-view="inspector">Edit</button>
+    <button data-view="inspector" class="active">Edit</button>
   </nav>
 
   <!-- reference overlay controls -->
