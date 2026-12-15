@@ -18,8 +18,10 @@
    * The hand group sits at the end of the arm (12 units down the arm bone), so the item hangs off the
    * hand and follows it; the item's own offset stays on top of that. */
   const DEFAULTS = {
-    handPosition: [-17.3, -6, 22],  // hand base in camera space, 1/16 block (the game does not publish this one)
-    handRotation: [0, 0, 0],           // degrees
+    handPosition: [-16.0, -19.1, 22],  // hand base in camera space, 1/16 block: calibrated to the game's own first-person fractions
+    handRotation: [0, 0, -20],           // degrees
+    handScale: 1.098,                  // calibrated so the item fills the game's own height fraction
+    handMirror: -1,                    // the game holds the item mirrored: blade up-right, hilt down-left
     armPosition: [13.5, -10, 12],      // vanilla first_person.empty_hand, arm prop only
     armRotation: [95, -45, 115],       // vanilla first_person.empty_hand, arm prop only
     fov: 70
@@ -75,7 +77,7 @@
     this.mount = 'hand';
     this.hand = 'right';
     this.userOffset = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
-    this.handBase = { position: DEFAULTS.handPosition.slice(), rotation: DEFAULTS.handRotation.slice(), scale: 1 };
+    this.handBase = { position: DEFAULTS.handPosition.slice(), rotation: DEFAULTS.handRotation.slice(), scale: DEFAULTS.handScale == null ? 1 : DEFAULTS.handScale };
     this.armBase = { position: DEFAULTS.armPosition.slice(), rotation: DEFAULTS.armRotation.slice() };
     this.fov = DEFAULTS.fov;
     this.pose = {};
@@ -107,6 +109,7 @@
     this.offArmMesh = null;
     this.offItemObj = null;
     this.offOffset = [0, -1.5, 0];   // the off hand is a plain mirror of the main hand, dropped slightly
+    this.offBase = { position: [16, -13, 22], rotation: [0, 0, 0], scale: 1 };   // its own calibration
 
     this.buildArm();
     this.buildOffArm();
@@ -203,21 +206,24 @@
     if (OFF_HAND_ITEM_DRAW !== true) { this.offDrawn = false; return; }
 
     let tex = null;
-    if (item.texturePath && pack) { try { tex = await pack.texture(item.texturePath); } catch (e) { tex = null; } }
+    if (item.vanillaTexture && FPP.Vanilla) {
+      tex = FPP.Vanilla.textureFor(String(item.vanillaTexture).replace(/^data:image\/png;base64,/, ''));
+    }
+    if (!tex && item.texturePath && pack) { try { tex = await pack.texture(item.texturePath); } catch (e) { tex = null; } }
     const usable = !!(tex && tex.image && tex.image.width > 2);
     const cubes = item.geometry ? (item.geometry.def.bones || []).reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
 
     // the seven vanilla items keep their game sprite in the off hand, exactly as in the main hand
     const vanillaRec = item.vanilla || (FPP.Vanilla && FPP.Vanilla.items.find(
       (v) => String(v.identifier).toLowerCase() === String(item.identifier || '').toLowerCase()));
-    if (vanillaRec && FPP.Vanilla) {
+    if (vanillaRec && FPP.Vanilla && cubes === 0) {
       // the pack texture may still be loading; the vanilla loader sets its own image callback, so
       // only use the pack texture when it is already decoded
       /* Use the game's own 16x16 sprite. A pack that models items in 3D ships a texture atlas
        * instead, and drawing that as a sprite shows fragments of the atlas. */
       const map = FPP.Vanilla.textureFor(vanillaRec.png);
       const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
-      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.offItem.add(built.root);
       this.offItemObj = built;
       // the sprite texture decodes asynchronously; keep the mesh, then drop it only if the image
@@ -229,10 +235,10 @@
       }, 700);
       return;
     }
-    if (cubes > 0 && item.geometry && usable) {
+    if (cubes > 0 && item.geometry && (usable || tex)) {
       const desc = (item.geometry.def && item.geometry.def.description) || {};
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaTest: 0.5, side: THREE.DoubleSide });
-      mat.map = tex;
+      mat.map = tex;   // assigned even before the image decodes; three re-uploads it on load
       const built = FPP.Geometry.build(item.geometry.def, {
         material: mat,
         textureWidth: desc.texture_width || (tex && tex.image && tex.image.width) || 16,
@@ -249,7 +255,8 @@
     const hs = this.handBase.scale == null ? 1 : this.handBase.scale;
     this.handMount.position.set(hp[0] / 16, hp[1] / 16, hp[2] / 16);
     this.handMount.rotation.set(hr[0] * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
-    this.handMount.scale.set((this.hand === 'left' ? -1 : 1) * hs / 16, hs / 16, hs / 16);
+    const hmir = DEFAULTS.handMirror == null ? 1 : DEFAULTS.handMirror;
+    this.handMount.scale.set((this.hand === 'left' ? -1 : 1) * hmir * hs / 16, hs / 16, hs / 16);
     /* Arm: the rig lives in the game's own model space (origin at the feet, +z forward, the right
      * arm pivot at shoulder). The camera sits at the eye, so the rig is offset by shoulder - eye and
      * scaled to blocks; the vanilla numbers are then applied untouched. x is mirrored because the
@@ -300,7 +307,7 @@
 
   Viewer.prototype.setArmVisible = function (on) {
     this.armVisible = !!on;
-    if (this.armMesh) this.armMesh.visible = !!on;
+    if (this.armMesh) this.armMesh.visible = !!on && !this.armHiddenByItem;
   };
 
   Viewer.prototype.setMount = function (mode) {
@@ -317,6 +324,8 @@
   };
 
   Viewer.prototype.clearLayers = function () {
+    this.armHiddenByItem = false;
+    if (this.armMesh) this.armMesh.visible = this.armVisible;
     while (this.itemBone.children.length) this.itemBone.remove(this.itemBone.children[0]);
     this.attachable = null;
     this.baseLayer = null;
@@ -340,11 +349,12 @@
     }
     const packTexUsable = !!(packTex && packTex.image && packTex.image.width > 2);
 
-    if (item.vanilla && FPP.Vanilla) {
+    const hasCubes = !!(item.geometry && (item.geometry.def.bones || []).reduce((n, b) => n + ((b.cubes || []).length), 0));
+    if (item.vanilla && FPP.Vanilla && !hasCubes) {
       const tex = packTexUsable ? packTex : FPP.Vanilla.textureFor(item.vanilla.png);
       const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
       // the game holds the sprite mirrored: blade rises to the left, hilt down at the hand
-      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.baseLayer = built;
       this.itemBone.add(built.root);
     }
@@ -356,7 +366,11 @@
         ? (item.attachable.desc.materials.default || Object.values(item.attachable.desc.materials)[0])
         : 'entity_alphatest') || 'entity_alphatest';
       let texture = null;
-      if (item.texturePath && pack) {
+      if (item.vanillaTexture && FPP.Vanilla) {
+        // the game's own texture for a vanilla attachable, baked into js/vanilla3d.js
+        texture = FPP.Vanilla.textureFor(String(item.vanillaTexture).replace(/^data:image\/png;base64,/, ''));
+      }
+      if (!texture && item.texturePath && pack) {
         try { texture = await pack.texture(item.texturePath); } catch (e) { texture = null; }
       }
       if (cubes > 0) {
@@ -364,7 +378,7 @@
           color: 0xffffff,
           alphaTest: /alpha|mask/i.test(String(matName)) ? 0.5 : 0.0
         });
-        if (texture && texture.image) mat.map = texture;
+        if (texture) mat.map = texture;    // assigned before the image decodes; three uploads it on load
         else mat.color.setHex(0x8a8f99);   // neutral grey, never a magenta placeholder
         const built = FPP.Geometry.build(item.geometry.def, {
           material: mat,
@@ -394,6 +408,10 @@
       this.size = { w: 16, h: 16, d: 1 };
     }
 
+    /* The game hides the hand while an item is held: the reference screenshot shows no arm at all.
+     * The arm only shows when the hand is empty. */
+    this.armHiddenByItem = true;
+    if (this.armMesh) this.armMesh.visible = false;
     this.applyPose(this.pose);
     return this.attachable || this.baseLayer;
   };
@@ -476,10 +494,15 @@
 
       /* The item mount is the main hand's mount mirrored: same hand position, same hand rotation
        * with y and z negated, and x flipped. The item stays a flat sprite facing the eye. */
-      const hs2 = this.handBase.scale == null ? 1 : this.handBase.scale;
-      this.offMount.position.set(-hp2[0] / 16 + off[0] / 16, hp2[1] / 16 + off[1] / 16, hp2[2] / 16 + off[2] / 16);
-      this.offMount.rotation.set(hr2[0] * D2R, -hr2[1] * D2R, -hr2[2] * D2R, 'ZYX');
-      this.offMount.scale.set(-hs2 / 16, hs2 / 16, hs2 / 16);
+      /* The off hand carries its own calibrated transform: the same placement values as the main
+       * hand, mirrored to the other side of the frame, but solved on its own so it can match the
+       * game's left-hand fractions instead of inheriting the right hand's. */
+      const ob = this.offBase || { position: [16, -13, 22], rotation: [0, 0, 0], scale: 1 };
+      const obs = ob.scale == null ? 1 : ob.scale;
+      const obp = ob.position || [16, -13, 22];
+      this.offMount.position.set((obp[0] + off[0]) / 16, (obp[1] + off[1]) / 16, (obp[2] + off[2]) / 16);
+      this.offMount.rotation.set(ob.rotation[0] * D2R, -ob.rotation[1] * D2R, -ob.rotation[2] * D2R, 'ZYX');
+      this.offMount.scale.set(-obs / 16, obs / 16, obs / 16);
     }
 
     if (this.attachable) FPP.Geometry.applyPose(this.attachable, this.pose, mirror);
