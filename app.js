@@ -1143,6 +1143,7 @@
       viewer.setMount(state.mount);
     }));
     $('#arm-visible').addEventListener('change', (e) => viewer.setArmVisible(e.target.checked));
+    $('#glint-visible').addEventListener('change', (e) => viewer.setGlintVisible(e.target.checked));
     $('#off-select').addEventListener('change', (e) => setOffHand(e.target.value));
     $('#geo-variant').addEventListener('change', () => applyVariant());
     $('#tex-variant').addEventListener('change', () => applyVariant());
