@@ -56,7 +56,7 @@
   // Bedrock draws sword/axe/pickaxe/shovel/bow/crossbow/trident as a flat sprite with thickness.
   function spriteGeo(thickness, size, mirror) {
     const s = size || 16;
-    const t = thickness || 1;
+    const t = (thickness == null ? 1 : thickness);   // 0 is a real value: vanilla items are flat
     return ({
         description: { identifier: 'geometry.vanilla.sprite', texture_width: s, texture_height: s },
         bones: [{
