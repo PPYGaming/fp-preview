@@ -141,18 +141,25 @@
           <div class="hint" id="readout-source"></div>
         </div>
 
-        <details class="group collapsible" id="calib">
-          <summary>View calibration <span class="hint">hand placement, arm prop</span></summary>
-          <div class="hint mt">The game's built-in first-person hand transform is not published, so the site uses a calibrated one. Match it to your screenshot once, then the animation values apply on top of it exactly.</div>
-          <div class="group-title mt">Hand base position</div>
+        <details class="group collapsible" id="calib" open>
+          <summary>Hand <span class="hint">separate from the item</span></summary>
+          <div class="hint">The hand is its own transform group; the item is parented to it and keeps its own offset on top. If the pack ships first-person hand animations, load them here as the starting point.</div>
+          <div class="group-title mt">Hand position <span class="hint">1/16 block</span></div>
           <div class="sliders" id="sliders-handpos"></div>
-          <div class="group-title mt">Hand base rotation</div>
+          <div class="group-title mt">Hand rotation <span class="hint">degrees</span></div>
           <div class="sliders" id="sliders-handrot"></div>
-          <div class="group-title mt">Arm prop</div>
-          <div class="sliders" id="sliders-arm"></div>
+          <div class="group-title mt">Hand scale <span class="hint">Z pushes forward / pulls back</span></div>
+          <div class="sliders" id="sliders-handscale"></div>
           <div class="btn-row">
-            <button class="btn small" id="btn-reset-calib">Reset calibration</button>
+            <button class="btn small" id="btn-hand-load">Load from pack</button>
+            <button class="btn small" id="btn-hand-reset">Reset hand</button>
           </div>
+          <div class="hint" id="hand-source"></div>
+        </details>
+
+        <details class="group collapsible" id="armprop">
+          <summary>Arm prop <span class="hint">visual only</span></summary>
+          <div class="sliders" id="sliders-arm"></div>
         </details>
       </div>
 
