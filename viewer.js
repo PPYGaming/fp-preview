@@ -18,9 +18,9 @@
    * The hand group sits at the end of the arm (12 units down the arm bone), so the item hangs off the
    * hand and follows it; the item's own offset stays on top of that. */
   const DEFAULTS = {
-    handPosition: [-16.0, -19.1, 22],  // hand base in camera space, 1/16 block: calibrated to the game's own first-person fractions
-    handRotation: [0, 0, -20],           // degrees
-    handScale: 1.098,                  // calibrated so the item fills the game's own height fraction
+    handPosition: [-19.5, -17.7, 22],  // hand base in camera space, 1/16 block: calibrated to the game's own first-person fractions
+    handRotation: [0, 0, -23.8],         // degrees
+    handScale: 1.146,                  // calibrated so the item fills the game's own height fraction
     handMirror: -1,                    // the game holds the item mirrored: blade up-right, hilt down-left
     armPosition: [13.5, -10, 12],      // vanilla first_person.empty_hand, arm prop only
     armRotation: [95, -45, 115],       // vanilla first_person.empty_hand, arm prop only
@@ -28,6 +28,13 @@
   };
   const HAND_AT_ARM_END = -12;
   const OFF_HAND_ITEM_DRAW = true;   // off-hand item draws in a mirrored mount, see applyPose
+
+  /* Per-item placement. The game gives each held item its own first-person transform; these are
+   * solved one item at a time against the game's own on-screen fractions. An item with no entry
+   * uses the hand defaults above, which were solved on the flat sword. */
+  const PLACEMENTS = {
+    // identifier -> { position: [x,y,z] in 1/16 block, rotation: [x,y,z] degrees, scale: n }
+  };
 
   function Viewer(container) {
     this.container = container;
@@ -109,7 +116,7 @@
     this.offArmMesh = null;
     this.offItemObj = null;
     this.offOffset = [0, -1.5, 0];   // the off hand is a plain mirror of the main hand, dropped slightly
-    this.offBase = { position: [16, -13, 22], rotation: [0, 0, 0], scale: 1 };   // its own calibration
+    this.offBase = { position: [27.3, -23.4, 22], rotation: [0, 0, -17.4], scale: 0.582 };   // its own calibration
 
     this.buildArm();
     this.buildOffArm();
@@ -195,6 +202,19 @@
   /* Off hand: the pack's own off-hand item when it has one, otherwise the vanilla behaviour, which
    * for the off hand is simply the mirrored first-person hold (the game ships no off-hand hold
    * animation, only the crossbow and map ones). */
+  /* Put the hand where this item's own entry says, or back to the solved default. */
+  Viewer.prototype.applyPlacement = function (identifier) {
+    const pl = PLACEMENTS[String(identifier || '').toLowerCase()];
+    const base = DEFAULTS;
+    this.handBase = {
+      position: (pl && pl.position ? pl.position : base.handPosition).slice(),
+      rotation: (pl && pl.rotation ? pl.rotation : base.handRotation).slice(),
+      scale: pl && pl.scale != null ? pl.scale : (base.handScale == null ? 1 : base.handScale)
+    };
+    this.updateMounts();
+    this.applyPose(this.pose);
+  };
+
   Viewer.prototype.setOffItem = async function (item, pack) {
     while (this.offItem.children.length) this.offItem.remove(this.offItem.children[0]);
     this.offItemObj = null;
@@ -339,6 +359,7 @@
    *                      larger copy of the vanilla shape, which is how those packs read in game */
   Viewer.prototype.setItem = async function (item, pack) {
     this.clearLayers();
+    if (item) this.applyPlacement(item.identifier);
     if (!item) return null;
 
     /* A pack that ships its own item art replaces the vanilla sprite; the vanilla art is only the
@@ -497,9 +518,9 @@
       /* The off hand carries its own calibrated transform: the same placement values as the main
        * hand, mirrored to the other side of the frame, but solved on its own so it can match the
        * game's left-hand fractions instead of inheriting the right hand's. */
-      const ob = this.offBase || { position: [16, -13, 22], rotation: [0, 0, 0], scale: 1 };
+      const ob = this.offBase || { position: [27.3, -23.4, 22], rotation: [0, 0, -17.4], scale: 0.582 };
       const obs = ob.scale == null ? 1 : ob.scale;
-      const obp = ob.position || [16, -13, 22];
+      const obp = ob.position || [27.3, -23.4, 22];
       this.offMount.position.set((obp[0] + off[0]) / 16, (obp[1] + off[1]) / 16, (obp[2] + off[2]) / 16);
       this.offMount.rotation.set(ob.rotation[0] * D2R, -ob.rotation[1] * D2R, -ob.rotation[2] * D2R, 'ZYX');
       this.offMount.scale.set(-obs / 16, obs / 16, obs / 16);
