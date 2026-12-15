@@ -131,9 +131,11 @@
         <div class="group">
           <div class="group-title">Item offset <span class="hint">1/16 block units</span></div>
           <div class="sliders" id="sliders-position"></div>
-          <div class="group-title mt">Rotation <span class="hint">degrees</span></div>
+          <div class="group-title mt">Push forward / pull back <span class="hint">1/16 block, toward or away from the eye</span></div>
+          <div class="sliders" id="sliders-push"></div>
+          <div class="group-title mt">Item rotation <span class="hint">degrees</span></div>
           <div class="sliders" id="sliders-rotation"></div>
-          <div class="group-title mt">Scale</div>
+          <div class="group-title mt">Item size</div>
           <div class="sliders" id="sliders-scale"></div>
           <div class="btn-row">
             <button class="btn small" id="btn-reset-item">Reset item</button>
@@ -151,11 +153,11 @@
         <details class="group collapsible" id="calib" open>
           <summary>Hand <span class="hint">separate from the item</span></summary>
           <div class="hint">The hand is its own transform group; the item is parented to it and keeps its own offset on top. If the pack ships first-person hand animations, load them here as the starting point.</div>
-          <div class="group-title mt">Hand position <span class="hint">1/16 block</span></div>
+          <div class="group-title mt">Hand offset <span class="hint">1/16 block</span></div>
           <div class="sliders" id="sliders-handpos"></div>
           <div class="group-title mt">Hand rotation <span class="hint">degrees</span></div>
           <div class="sliders" id="sliders-handrot"></div>
-          <div class="group-title mt">Hand scale <span class="hint">Z pushes forward / pulls back</span></div>
+          <div class="group-title mt">Hand size</div>
           <div class="sliders" id="sliders-handscale"></div>
           <div class="btn-row">
             <button class="btn small" id="btn-hand-load">Load from pack</button>
