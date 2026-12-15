@@ -420,3 +420,55 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
   .actions-row .btn { min-height: 44px; flex: 1 1 45%; }
   .actions-row .hint { display: none; }
 }
+
+/* ------------------------------------------------------------------ mobile layout
+   A separate layout, not a squeezed desktop: the preview is pinned at the top of the screen and
+   the whole control stack scrolls underneath it, so a slider can be dragged while watching the
+   item. Controls are thumb sized; nothing scrolls sideways. */
+@media (max-width: 980px) {
+  html, body { height: 100%; }
+  .app { height: 100dvh; overflow: hidden; }
+
+  .topbar { flex-wrap: wrap; gap: 4px 6px; padding: 4px 8px; }
+  .brand { gap: 6px; }
+  .brand .logo { width: 26px; height: 26px; font-size: 14px; }
+  .brand-text strong { font-size: 14px; }
+  .packbar { order: 3; width: 100%; gap: 6px; }
+  .packbar .btn { padding: 8px 10px; }
+  .topactions { order: 2; margin-left: auto; gap: 4px; }
+  .topactions .btn { padding: 7px 9px; font-size: 12px; }
+  .topactions .btn.icon { width: 34px; height: 34px; }
+
+  .layout { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  /* the preview: fixed height, never scrolls away */
+  .col-stage {
+    position: sticky; top: 0; z-index: 6; flex: 0 0 auto;
+    height: 42dvh; min-height: 240px; background: var(--bg, #12161d);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, .45);
+  }
+  /* the controls: the scrolling half */
+  .col-items, .col-inspector { flex: 1 1 auto; min-height: 0; border: 0; }
+  .col-inspector { display: flex; flex-direction: column; }
+  .tabs { position: sticky; top: 0; z-index: 2; background: var(--panel); }
+  .tabpanes { flex: 1 1 auto; min-height: 0; }
+  .pane { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 10px 24px; }
+  .pane > .group { margin-bottom: 12px; }
+
+  body[data-view="items"] .col-inspector { display: none; }
+  body[data-view="inspector"] .col-items { display: none; }
+
+  .transport { padding: 6px 8px; }
+  .tgroup { display: none; }
+  .actions-row { padding: 8px 10px; }
+  .actions-row .btn { min-height: 46px; flex: 1 1 45%; font-size: 14px; }
+  .actions-row .hint { display: none; }
+  .slider { grid-template-columns: 16px 1fr 64px; gap: 8px; }
+  .slider input[type=range] { height: 40px; }
+  input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; margin-top: -11px; }
+  input[type=range]::-webkit-slider-runnable-track { height: 6px; }
+  .slider input[type=number] { padding: 9px 6px; font-size: 13px; }
+  .seg button { padding: 12px 4px; font-size: 13.5px; }
+  .check { padding: 8px 0; font-size: 13.5px; }
+  .disclaimer { font-size: 9.5px; padding: 4px 8px; }
+  .mobile-tabs { flex: 0 0 auto; }
+}
