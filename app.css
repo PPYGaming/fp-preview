@@ -407,3 +407,16 @@ input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 
 @media (max-width: 980px) { .disclaimer { font-size: 9.5px; padding: 4px 8px; } }
 
 [hidden] { display: none !important; }
+
+/* attack / use row under the viewport */
+.actions-row {
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  padding: 8px 12px 10px;
+}
+.actions-row .btn { min-height: 38px; }
+.actions-row .hint { font-size: 12px; opacity: .65; }
+@media (max-width: 720px) {
+  .actions-row { padding: 6px 10px 8px; }
+  .actions-row .btn { min-height: 44px; flex: 1 1 45%; }
+  .actions-row .hint { display: none; }
+}
