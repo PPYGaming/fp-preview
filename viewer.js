@@ -69,6 +69,7 @@
     this.fov = DEFAULTS.fov;
     this.pose = {};
     this.size = { w: 1, h: 1, d: 1 };
+    this.swing = { t: -1, dur: 0.3, kind: 'attack' };
 
     this.buildArm();
     this.updateMounts();
@@ -97,10 +98,29 @@
     this.armBone.add(this.armMesh);
   };
 
+  /* Vanilla-style swing, used only when the pack defines no attack / use animation of its own.
+   * The game's real swing is part of the unpublished first-person animation set, so this is a
+   * clearly-labelled approximation: a pitch of the hand forward and back. */
+  Viewer.prototype.swingDelta = function () {
+    const s = this.swing;
+    if (s.t < 0) return null;
+    const p = Math.min(1, s.t / s.dur);
+    const e = Math.sin(Math.PI * p);
+    if (s.kind === 'use') return { rx: -34 * e, pz: -1.2 * e, py: 0.6 * e };
+    return { rx: -72 * e, pz: -2.4 * e, py: -1.4 * e };
+  };
+
+  Viewer.prototype.playSwing = function (kind) {
+    this.swing.kind = kind === 'use' ? 'use' : 'attack';
+    this.swing.dur = this.swing.kind === 'use' ? 0.34 : 0.28;
+    this.swing.t = 0;
+  };
+
   Viewer.prototype.updateMounts = function () {
     const hp = this.handBase.position, hr = this.handBase.rotation;
-    this.handMount.position.set(hp[0] / 16, hp[1] / 16, hp[2] / 16);
-    this.handMount.rotation.set(hr[0] * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
+    const sw = this.swingDelta() || { rx: 0, py: 0, pz: 0 };
+    this.handMount.position.set(hp[0] / 16, (hp[1] + sw.py) / 16, (hp[2] + sw.pz) / 16);
+    this.handMount.rotation.set((hr[0] + sw.rx) * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
     const hs = this.handBase.scale == null ? 1 : this.handBase.scale;
     this.handMount.scale.set((this.hand === 'left' ? -1 : 1) * hs / 16, hs / 16, hs / 16);
     const ap = this.armBase.position, ar = this.armBase.rotation;
@@ -281,6 +301,14 @@
 
   Viewer.prototype._loop = function () {
     this._raf = requestAnimationFrame(this._loop);
+    const now = performance.now();
+    const dt = this._lastT ? Math.min(0.1, (now - this._lastT) / 1000) : 0;
+    this._lastT = now;
+    if (this.swing.t >= 0) {
+      this.swing.t += dt;
+      if (this.swing.t >= this.swing.dur) { this.swing.t = -1; }
+      this.updateMounts();
+    }
     this.renderer.render(this.scene, this.camera);
   };
 
