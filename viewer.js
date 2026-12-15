@@ -64,7 +64,7 @@
     this.mount = 'hand';
     this.hand = 'right';
     this.userOffset = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
-    this.handBase = { position: DEFAULTS.handPosition.slice(), rotation: DEFAULTS.handRotation.slice() };
+    this.handBase = { position: DEFAULTS.handPosition.slice(), rotation: DEFAULTS.handRotation.slice(), scale: 1 };
     this.armBase = { position: DEFAULTS.armPosition.slice(), rotation: DEFAULTS.armRotation.slice() };
     this.fov = DEFAULTS.fov;
     this.pose = {};
@@ -101,7 +101,8 @@
     const hp = this.handBase.position, hr = this.handBase.rotation;
     this.handMount.position.set(hp[0] / 16, hp[1] / 16, hp[2] / 16);
     this.handMount.rotation.set(hr[0] * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
-    this.handMount.scale.set(this.hand === 'left' ? -1 / 16 : 1 / 16, 1 / 16, 1 / 16);
+    const hs = this.handBase.scale == null ? 1 : this.handBase.scale;
+    this.handMount.scale.set((this.hand === 'left' ? -1 : 1) * hs / 16, hs / 16, hs / 16);
     const ap = this.armBase.position, ar = this.armBase.rotation;
     this.armRig.position.set(ap[0] / 16, ap[1] / 16, ap[2] / 16);
     this.armRig.rotation.set(ar[0] * D2R, ar[1] * D2R, ar[2] * D2R, 'ZYX');
@@ -114,9 +115,10 @@
     this.applyPose(this.pose);
   };
 
-  Viewer.prototype.setHandBase = function (position, rotation) {
+  Viewer.prototype.setHandBase = function (position, rotation, scale) {
     if (position) this.handBase.position = position.slice();
     if (rotation) this.handBase.rotation = rotation.slice();
+    if (scale != null) this.handBase.scale = scale;
     this.updateMounts();
   };
 
@@ -288,7 +290,7 @@
   };
 
   Viewer.prototype.getSize = function () { return this.size; };
-  Viewer.prototype.getHandBase = function () { return { position: this.handBase.position.slice(), rotation: this.handBase.rotation.slice() }; };
+  Viewer.prototype.getHandBase = function () { return { position: this.handBase.position.slice(), rotation: this.handBase.rotation.slice(), scale: this.handBase.scale }; };
   Viewer.prototype.getArmBase = function () { return { position: this.armBase.position.slice(), rotation: this.armBase.rotation.slice() }; };
   Viewer.DEFAULTS = DEFAULTS;
 
