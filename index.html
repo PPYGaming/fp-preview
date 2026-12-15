@@ -19,7 +19,6 @@
     </div>
     <div class="packbar">
       <button class="btn primary" id="btn-open">Open pack</button>
-      <button class="btn" id="btn-sample">Sample pack</button>
       <input type="file" id="file-input" accept=".mcpack,.mcaddon,.zip,application/zip" hidden>
       <div class="pack-chip" id="pack-chip">
         <span class="dot"></span>
@@ -46,7 +45,7 @@
         <input id="item-search" class="search" type="search" placeholder="Search items, identifiers…">
       </div>
       <div class="item-list" id="item-list">
-        <div class="empty-note">Load a pack or open the sample pack to list items.</div>
+        <div class="empty-note">Open a pack to list its items. With no pack loaded you get the seven vanilla items.</div>
       </div>
       <div class="col-foot">
         <label class="check"><input type="checkbox" id="filter-attach" checked> Attachables</label>
@@ -82,6 +81,11 @@
           <label class="check"><input type="checkbox" id="loop" checked> Loop</label>
           <label class="check" title="Freeze the final held pose, no equip or raise animation"><input type="checkbox" id="instant"> Instant</label>
         </div>
+      </div>
+      <div class="actions-row" id="actions">
+        <button class="btn" id="btn-attack" title="Swing the item: the pack's attack animation if it has one, otherwise the vanilla swing">Attack</button>
+        <button class="btn" id="btn-use" title="Use / place: the pack's use animation if it has one, otherwise the vanilla use motion">Use / place</button>
+        <span class="hint" id="action-hint">Click the view to attack</span>
       </div>
     </section>
 
@@ -259,7 +263,8 @@
       </ul>
       <h3>What is approximate</h3>
       <ul>
-        <li>The hand: the game's built-in first-person hand transform and arm mesh are not published and are not in the resource pack. The site uses an authored placeholder arm and a calibrated hand base transform. Calibrate it once against your screenshot (View calibration), then your edits are relative to the same hand.</li>
+        <li>The hand: the game's built-in first-person hand transform and arm mesh are not published and are not in a resource pack, so the site ships a hand base transform and an authored placeholder arm. If a pack ships its own first-person hand animation, "Load from pack" in the Hand group uses its values instead.</li>
+        <li>The held item's exact angle: vanilla draws held items with values that live in the game's own resource pack, which is not published with the samples. Until those values are loaded the angle is close, not exact.</li>
         <li>The arm is hidden by default, because the game hides it while you hold an item; it is a visual prop here.</li>
         <li>Multiple animations are blended by adding rotations and positions and multiplying scale. The game's blend weights can differ.</li>
         <li>Render controllers are read but only <code>part_visibility</code> with plain true/false is applied; Molang-driven visibility is not.</li>
@@ -268,7 +273,7 @@
       </ul>
       <h3>Workflow</h3>
       <ol>
-        <li>Open your pack (.mcpack / .mcaddon / .zip) or start from the sample.</li>
+        <li>Open your pack (.mcpack / .mcaddon / .zip). With nothing loaded you get the seven vanilla items.</li>
         <li>Pick the item on the left.</li>
         <li>Tick the animation you want to fix (attack, use/place, break, select, hold) and scrub the timeline.</li>
         <li>Drag position / rotation / scale until it looks right in the frame.</li>
@@ -289,7 +294,6 @@
 <script src="geometry.js"></script>
 <script src="anim.js"></script>
 <script src="viewer.js"></script>
-<script src="sample-pack.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
