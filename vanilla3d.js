@@ -27,7 +27,10 @@
   /* Item -> the first-person wield animation the game uses for it. 1.26.60.23's attachables do not
    * name these (1.26.70.3's do), but the animations themselves are present, so the mapping is by
    * item identifier. */
-  const FP_ANIM = { 'minecraft:trident': 'animation.trident.wield_first_person' };
+  /* Disabled for now: applied as the game's bone rotation it puts the head at the hand end, which
+   * does not match the game's own first-person frames. The values are kept for when we have the
+   * 1.26.70.3 renderer definitions to combine them with. */
+  const FP_ANIM = {};
   FPP.Vanilla3D = {
     animations: ANIMS,
     firstPersonAnimFor: function (id) { return FP_ANIM[String(id || '').toLowerCase()] || null; },
