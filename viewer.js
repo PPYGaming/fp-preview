@@ -215,7 +215,10 @@
     if (!this.armMesh) return;
     const m = new THREE.Mesh(this.armMesh.geometry, this.armMesh.material);
     m.position.set(0, -6, 0);
-    m.visible = true;
+    /* First person in vanilla draws no off-hand arm at all: an empty off hand shows nothing and a
+     * full one shows only the item. So this mesh stays hidden; it is kept only so the rig keeps
+     * its shape for anything that positions against it. */
+    m.visible = false;
     this.offArmMesh = m;
     this.offBone.add(m);
   };
