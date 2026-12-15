@@ -178,10 +178,13 @@
     }
   }
 
-  async function loadSample() {
-    const pack = await FPP.Pack.packFromObject(FPP.SAMPLE_PACK);
+  // Nothing loaded: the item list is the seven vanilla entries and nothing else.
+  async function loadVanillaOnly() {
+    const pack = await FPP.Pack.packFromObject({ name: 'No pack loaded', files: {} });
     await pack.index();
-    await loadPack(pack, 'Sample pack');
+    await loadPack(pack, 'No pack loaded');
+    $('#pack-chip').classList.remove('live');
+    $('#pack-name').textContent = 'No pack loaded';
   }
 
   // ------------------------------------------------------------------ item list
@@ -562,6 +565,51 @@
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
+  }
+
+  // ------------------------------------------------------------------ attack / use
+  /* A click on the item (or the Attack / Use buttons) plays the pack's own animation for that
+   * action when the pack defines one; otherwise it falls back to a vanilla-style swing, which is
+   * labelled as approximate because the game's first-person swing values are not published. */
+  const ITEM_WORDS = /sword|axe|pickaxe|shovel|hoe|bow|crossbow|trident|spear|rod|shield|torch|helmet|chestplate|leggings|boots/i;
+
+  function findActionAnim(kind) {
+    const pat = kind === 'attack'
+      ? /attack|swing|hit|slash|stab|melee|punch/i
+      : /use|place|interact|consume|charge|shoot|ignite|throw/i;
+    const mine = String((state.item && state.item.identifier) || '').toLowerCase();
+    return state.anims.find((a) => {
+      if (!a.def || !pat.test(a.id)) return false;
+      // never hand a sword the bow's animation: if the animation names another item type, skip it
+      const m = String(a.id).match(ITEM_WORDS);
+      return !m || mine.indexOf(m[0].toLowerCase()) >= 0;
+    }) || null;
+  }
+
+  function triggerAction(kind) {
+    const anim = findActionAnim(kind);
+    if (anim) {
+      state.active = new Set([anim.id]);
+      state.instant = false;
+      const inst = $('#instant');
+      if (inst) inst.checked = false;
+      state.loop = false;
+      const lp = $('#loop');
+      if (lp) lp.checked = false;
+      state.time = 0;
+      recomputeDuration();
+      state.playing = true;
+      $('#btn-play').textContent = '❚❚';
+      $('#time').value = '0';
+      renderAnimList();
+      applyPoseNow();
+      toast('Pack animation: ' + String(anim.id).replace(/^animation\./, ''));
+    } else {
+      viewer.playSwing(kind);
+      toast(kind === 'attack'
+        ? 'This pack has no attack animation: vanilla-style swing'
+        : 'This pack has no use / place animation: vanilla-style use');
+    }
   }
 
   // ------------------------------------------------------------------ pose
@@ -1021,7 +1069,11 @@
       if (f) openPackFile(f);
       e.target.value = '';
     });
-    $('#btn-sample').addEventListener('click', () => loadSample());
+    $('#btn-attack').addEventListener('click', () => triggerAction('attack'));
+    $('#btn-use').addEventListener('click', () => triggerAction('use'));
+    $('#vp-frame').addEventListener('pointerdown', (e) => {
+      if (e.button === 0) triggerAction('attack');
+    });
     $('#item-search').addEventListener('input', renderItemList);
     $('#filter-attach').addEventListener('change', renderItemList);
     $('#filter-geo').addEventListener('change', renderItemList);
@@ -1209,7 +1261,7 @@
     wire();
     viewer.setUserOffset(state.offset);
     renderHotbar();
-    await loadSample();
+    await loadVanillaOnly();
     requestAnimationFrame(frame);
     // expose a tiny test hook for automated checks
     window.FPP_APP = { state: state, viewer: viewer, selectItem: selectItem, loadPack: loadPack };
