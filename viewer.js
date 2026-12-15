@@ -18,7 +18,7 @@
    * The hand group sits at the end of the arm (12 units down the arm bone), so the item hangs off the
    * hand and follows it; the item's own offset stays on top of that. */
   const DEFAULTS = {
-    handPosition: [-19.5, -17.7, 22],  // hand base in camera space, 1/16 block: calibrated to the game's own first-person fractions
+    handPosition: [-19.5, -16.5, 22],  // hand base in camera space, 1/16 block: calibrated to the game's own first-person fractions
     handRotation: [0, 0, -23.8],         // degrees
     handScale: 1.146,                  // calibrated so the item fills the game's own height fraction
     handMirror: -1,                    // the game holds the item mirrored: blade up-right, hilt down-left
