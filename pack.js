@@ -233,8 +233,20 @@
     this.attachables.forEach((a) => {
       const desc = a.desc;
       const geo = desc.geometry && (desc.geometry.default || Object.values(desc.geometry)[0]);
-      const geoDef = geo ? this.geometries.get(String(geo).toLowerCase()) : null;
-      const tex = this.resolvePath(desc.textures && (desc.textures.default || Object.values(desc.textures)[0]));
+      let geoDef = geo ? this.geometries.get(String(geo).toLowerCase()) : null;
+      if (!geoDef && geo && FPP.Vanilla3D && FPP.Vanilla3D.entries) {
+        // a pack may name a vanilla geometry it does not ship: use the game's own
+        const k = Object.keys(FPP.Vanilla3D.entries).find(
+          (id) => FPP.Vanilla3D.entries[id].geometry.id.toLowerCase() === String(geo).toLowerCase());
+        if (k) geoDef = FPP.Vanilla3D.entries[k].geometry;
+      }
+      const texDecl = desc.textures && (desc.textures.default || Object.values(desc.textures)[0]);
+      let tex = this.resolvePath(texDecl);
+      let vanillaTex = null;
+      if (!tex && FPP.Vanilla3D && FPP.Vanilla3D.textureForPath) {
+        // the pack names a vanilla texture it does not ship: draw the game's own art for it
+        vanillaTex = FPP.Vanilla3D.textureForPath(texDecl);
+      }
       const id = a.identifier;
       seen.add(String(geo || '').toLowerCase());
       items.push({
@@ -246,6 +258,8 @@
         geometryId: geoDef ? geoDef.id : (geo || null),
         geometry: geoDef,
         texturePath: tex,
+        vanillaTexture: vanillaTex,
+        textureMissing: !tex && !vanillaTex ? (texDecl || null) : null,
         animations: desc.animations || {},
         scripts: desc.scripts || {},
         renderControllers: desc.render_controllers || []
@@ -275,16 +289,26 @@
       const vanillaOnly = [];
       FPP.Vanilla.items.forEach((v) => {
         const match = items.find((i) => String(i.identifier).toLowerCase() === v.identifier.toLowerCase());
-        if (match) { match.vanilla = v; match.label = v.label; }
+        if (match) {
+          match.vanilla = v; match.label = v.label;
+          /* A pack that ships only item art - no attachable, no geometry - still replaces the
+           * vanilla sprite: item_texture.json is where that art is declared. The attachable path
+           * above already wins when a pack ships one, because those items never reach here. */
+          const short = v.identifier.split(':')[1].toLowerCase();
+          const art = this.itemTextures.get(short) || this.itemTextures.get(v.identifier.toLowerCase());
+          if (art && !match.texturePath && !(match.geometry && match.geometry.def)) match.texturePath = art;
+        }
         else {
           /* The vanilla default for this item: the game's own attachable, geometry and texture,
            * baked in (js/vanilla3d.js). A pack's own attachable for the same item overrides it,
            * because that path never reaches here. */
           const v3 = FPP.Vanilla3D && FPP.Vanilla3D.for(v.identifier);
+          const short2 = v.identifier.split(':')[1].toLowerCase();
+          const art2 = this.itemTextures.get(short2) || this.itemTextures.get(v.identifier.toLowerCase());
           vanillaOnly.push({
             kind: 'vanilla', id: 'vanilla:' + v.identifier, label: v.label, identifier: v.identifier,
             vanilla: v, geometry: v3 ? v3.geometry : null, geometryId: v3 ? v3.geometry.id : null,
-            texturePath: null, vanillaTexture: v3 ? v3.texture : null,
+            texturePath: art2 || null, vanillaTexture: v3 ? v3.texture : null,
             animations: {}, scripts: {}, renderControllers: []
           });
         }
