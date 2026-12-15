@@ -13,8 +13,8 @@
   const DEFAULTS = {
     handPosition: [-17.3, -10.5, 22],      // units relative to the camera; x is negative to the screen-right
     handRotation: [0, 0, 0],         // degrees
-    armPosition: [-16.5, -13, 21],      // units, arm prop only
-    armRotation: [-70, 0, -8],       // degrees
+    armPosition: [-17.3, -10.5, 22],      // units, arm prop only
+    armRotation: [-88, 0, -12],       // degrees
     fov: 70
   };
 
@@ -93,7 +93,7 @@
     const mat = new THREE.MeshBasicMaterial({ map: tex });
     this.armMesh = new THREE.Mesh(geo, mat);
     this.armMesh.position.set(0, -6, 0);
-    this.armMesh.visible = false; // off by default: the game hides the arm for held items
+    this.armMesh.visible = true;  // the hand is part of the first-person view
     this.armBone.add(this.armMesh);
   };
 
@@ -169,7 +169,8 @@
     if (item.vanilla && FPP.Vanilla) {
       const tex = FPP.Vanilla.textureFor(item.vanilla.png);
       const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5 });
-      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16), { material: mat, textureWidth: 16, textureHeight: 16 });
+      // the game holds the sprite mirrored: blade rises to the left, hilt down at the hand
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.baseLayer = built;
       this.itemBone.add(built.root);
     }
