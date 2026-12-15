@@ -24,7 +24,7 @@
     originals: new Map(), // path -> original text
     editing: null,
     itemStates: new Map(),
-    ref: { url: '12-reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
+    ref: { url: 'assets/reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
   };
 
   let viewer = null;
@@ -270,7 +270,7 @@
     if (note) {
       const drew = !!(it && viewer.offDrawn);
       note.textContent = it && !drew
-        ? 'Off hand: ' + it.label + ' selected. The off-hand copy is not drawn yet: its mirrored transform is still wrong, so the site shows nothing rather than a broken shape.'
+        ? 'Off hand: ' + it.label + '. No pack ships an off-hand animation, so this is the vanilla mirrored hold: the item in the left hand, the same size and angle as the right, dropped a little.'
         : it
         ? (it.animations && Object.keys(it.animations).length
             ? 'Off hand: ' + it.label + '. The pack declares animations for it; the off hand still uses the vanilla mirrored hold.'
@@ -1251,14 +1251,14 @@
     // reference
     $('#btn-ref').addEventListener('click', () => {
       state.ref.on = !state.ref.on;
-      if (state.ref.on && !state.ref.url) state.ref.url = '12-reference-fp.jpg';
+      if (state.ref.on && !state.ref.url) state.ref.url = 'assets/reference-fp.jpg';
       applyRefOverlay();
       toast(state.ref.on ? 'Reference background on' : 'Reference background off');
     });
     $('#btn-ref-set').addEventListener('click', () => { $('#ref-sheet').hidden = !$('#ref-sheet').hidden; });
     $('#ref-on').addEventListener('change', (e) => {
       state.ref.on = e.target.checked;
-      if (state.ref.on && !state.ref.url) state.ref.url = '12-reference-fp.jpg';
+      if (state.ref.on && !state.ref.url) state.ref.url = 'assets/reference-fp.jpg';
       applyRefOverlay();
     });
     $('#ref-close').addEventListener('click', () => { $('#ref-sheet').hidden = true; });
