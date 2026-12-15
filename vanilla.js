@@ -46,6 +46,13 @@
   "png": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABGdBTUEAALGPC/xhBQAAAAFzUkdCAK7OHOkAAACCSURBVDjLY2AYtMDFxeU/OiZJMwjcuHHj/8GDB8EYxAaJe5qJ/s/wk/tPlCESEhJwDDOoM139v4Yc93+SvQSyGeYikIEkawY5G2QzzDtEGwLSjOxsmHeIMgDZZpgY0Qag24xsAEEvYLMZ2QAQwGkALpvRDSHZZpJDm2QA0ki2ZkoAAHM7haFaNxXaAAAAAElFTkSuQmCC"
  },
  {
+  "identifier": "minecraft:netherite_sword",
+  "texture": "textures/items/netherite_sword",
+  "label": "Netherite Sword",
+  "glint": true,
+  "png": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAmUlEQVQ4y2NgIAN4aTr8h2GyNLdVt4GxsoDQf7I0F6QXkG4ATHOgix95mkG2gjSDaJI1x4bFgjWDaJyasYUqiA/SaKSu/t/fxg6/zTCbYIaQpBndryAapIkkzcgGgDDJmrEFGsma9RWV/ieYGIE1wrxAtCEgzcWuznANIBqECRoCiz5rS2usCmEG4TWAJKeiAzEOkf8EbcEDACzTjmxkA+/EAAAAAElFTkSuQmCC"
+ },
+ {
   "identifier": "minecraft:iron_shovel",
   "texture": "textures/items/iron_shovel",
   "label": "Iron Shovel",
@@ -82,6 +89,35 @@
       });
   }
 
+  /* An alpha mask for the glint: three reads alphaMap from the green channel, and the item PNGs
+   * carry colour in their transparent pixels, so the mask is rebuilt from the alpha channel. */
+  const maskCache = {};
+  function maskTexture(png) {
+    if (maskCache[png]) return maskCache[png];
+    const tex = new THREE.Texture();
+    const img = new Image();
+    img.onload = function () {
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const x = c.getContext('2d');
+      x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < d.data.length; i += 4) {
+        const a = d.data[i + 3];
+        d.data[i] = a; d.data[i + 1] = a; d.data[i + 2] = a; d.data[i + 3] = 255;
+      }
+      x.putImageData(d, 0, 0);
+      tex.image = c;
+      tex.magFilter = THREE.NearestFilter;
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    };
+    img.src = 'data:image/png;base64,' + png;
+    maskCache[png] = tex;
+    return tex;
+  }
+
   const cache = {};
   function textureFor(png) {
     if (cache[png]) return cache[png];
@@ -102,8 +138,24 @@
   const byId = {};
   ITEMS.forEach(function (it) { byId[it.identifier] = it; });
 
+  /* The glint: vanilla's own enchanted_item_glint.png, declared by every held-item attachable as
+   * the texture behind the entity_alphatest_glint material. The pack data names the texture and
+   * the material but not the blend or the scroll; those live in the engine, so this draws it as
+   * the simplest correct overlay: the same sprite geometry, additive, no depth write. */
+  const GLINT_PNG = "iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAAABGdBTUEAALGPC/xhBQAAAZRJREFUeNrt0VtygzAQBEAbE8B35P43SPCDR6a0sctHyEfPhwqklbTQ53met2273+/ruu77fjqdzi1d110ul77vM3avvOcrWf1qqZqsZvtxHFtLHvJaNcMwTNN0bRnHMZNHy9ryfD7TwO12W5alxuSnJa9Zyml1dTbWUTkkY56rn7q9GkhqMve+OxxaxpbpIzWTsmypzh+PR/Xw/Ur1k/n0mV+Usr0lxRnTfy0l9dVVkGb6j7z/W9qrXX/fBQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/gPALwEPn8CpRswIAAAAAElFTkSuQmCC";
+  const glintCache = {};
+  function glintTexture() {
+    if (glintCache.t) return glintCache.t;
+    const tex = textureFor(GLINT_PNG);
+    glintCache.t = tex;
+    return tex;
+  }
+
   FPP.Vanilla = {
     items: ITEMS,
+    glintPng: GLINT_PNG,
+    glintTexture: glintTexture,
+    maskTexture: maskTexture,
     byId: byId,
     spriteGeo: spriteGeo,
     textureFor: textureFor,
