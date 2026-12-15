@@ -10,13 +10,21 @@
   const FPP = (window.FPP = window.FPP || {});
   const D2R = Math.PI / 180;
 
+  /* Vanilla numbers, copied from the game's own resource pack (Minecraft Bedrock 1.26.60.23,
+   * assets/resource_packs/vanilla):
+   *   animation.player.first_person.empty_hand  -> rightarm position [13.5,-10,12], rotation [95,-45,115]
+   *   geometry.item_sprite                     -> 16x16 plane, zero thickness, box UV [0,0]
+   *   controller.render.player.first_person    -> the arm is drawn only when the hand is empty or holds a map
+   * The hand group sits at the end of the arm (12 units down the arm bone), so the item hangs off the
+   * hand and follows it; the item's own offset stays on top of that. */
   const DEFAULTS = {
-    handPosition: [-17.3, -10.5, 22],      // units relative to the camera; x is negative to the screen-right
-    handRotation: [0, 0, 0],         // degrees
-    armPosition: [-17.3, -10.5, 22],      // units, arm prop only
-    armRotation: [-88, 0, -12],       // degrees
+    handPosition: [-17.3, -10.5, 22],  // hand base in camera space, 1/16 block (the game does not publish this one)
+    handRotation: [0, 0, 0],           // degrees
+    armPosition: [13.5, -10, 12],      // vanilla first_person.empty_hand, arm prop only
+    armRotation: [95, -45, 115],       // vanilla first_person.empty_hand, arm prop only
     fov: 70
   };
+  const HAND_AT_ARM_END = -12;        // the arm bone is 12 units long; the hand is at its end
 
   function Viewer(container) {
     this.container = container;
@@ -45,6 +53,7 @@
     this.itemBone.name = 'rightitem';
     this.handMount.add(this.itemBone);
 
+
     // ---- arm prop
     this.armRig = new THREE.Group();
     this.armRig.scale.setScalar(1 / 16);
@@ -52,6 +61,7 @@
     this.armBone = new THREE.Group();
     this.armBone.name = 'rightarm';
     this.armRig.add(this.armBone);
+
 
     this.freeMount = new THREE.Group();
     this.freeMount.scale.setScalar(1 / 16);
@@ -70,6 +80,8 @@
     this.pose = {};
     this.size = { w: 1, h: 1, d: 1 };
     this.swing = { t: -1, dur: 0.3, kind: 'attack' };
+    this.attack = { t: -1, dur: 0.3 };   // vanilla first-person attack, attack_time 1 -> 0
+    this.vanillaBob = true;              // animation.player.first_person.breathing_bob
 
     this.buildArm();
     this.updateMounts();
@@ -98,9 +110,35 @@
     this.armBone.add(this.armMesh);
   };
 
-  /* Vanilla-style swing, used only when the pack defines no attack / use animation of its own.
-   * The game's real swing is part of the unpublished first-person animation set, so this is a
-   * clearly-labelled approximation: a pitch of the hand forward and back. */
+  /* The game's own first-person attack, copied from animation.player.first_person.attack_rotation
+   * and .attack_rotation_item in the vanilla resource pack. `a` is variable.attack_time, which runs
+   * 1 -> 0 across the swing; variable.first_person_rotation_factor = sin((1 - attack_time) * 180). */
+  Viewer.prototype.vanillaAttackPose = function (a) {
+    const f = Math.sin((1 - a) * 180 * D2R);
+    const s1 = Math.sin(f * a * 112 * D2R);
+    const s2 = Math.sin(f * (1 - a) * (1 - a) * 200 * D2R);
+    const s3 = Math.sin(f * a * 120 * D2R);
+    const r1 = Math.sin(f * (1 - a) * (1 - a) * 280 * D2R);
+    const q = Math.sqrt(a);
+    return {
+      arm: {
+        position: [Math.max(-7, Math.min(999, -15.5 * s1)) * s1, s2 * 7.5 - f * a * 15, s3 * 1.75],
+        rotation: [r1 * -60, r1 * 40, r1 * 20]
+      },
+      item: {
+        position: [Math.sin(q * 75 * D2R) * 10, Math.sin(q * 65 * D2R) * 5, -Math.sin(q * 115 * D2R) * 5],
+        rotation: [-Math.sin(q * 25 * D2R) * 70, -Math.sin(q * 75 * D2R) * 15, -Math.sin(q * 80 * D2R) * 35]
+      }
+    };
+  };
+
+  Viewer.prototype.playAttack = function () {
+    this.attack.t = 0;
+    this.attack.dur = 0.3;
+  };
+
+  /* Fallback motion for "use / place" when neither the pack nor vanilla has a first-person
+   * animation for it. Clearly an approximation, and labelled as one in the UI. */
   Viewer.prototype.swingDelta = function () {
     const s = this.swing;
     if (s.t < 0) return null;
@@ -118,11 +156,14 @@
 
   Viewer.prototype.updateMounts = function () {
     const hp = this.handBase.position, hr = this.handBase.rotation;
-    const sw = this.swingDelta() || { rx: 0, py: 0, pz: 0 };
-    this.handMount.position.set(hp[0] / 16, (hp[1] + sw.py) / 16, (hp[2] + sw.pz) / 16);
-    this.handMount.rotation.set((hr[0] + sw.rx) * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
     const hs = this.handBase.scale == null ? 1 : this.handBase.scale;
+    this.handMount.position.set(hp[0] / 16, hp[1] / 16, hp[2] / 16);
+    this.handMount.rotation.set(hr[0] * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
     this.handMount.scale.set((this.hand === 'left' ? -1 : 1) * hs / 16, hs / 16, hs / 16);
+    /* Arm: the rig lives in the game's own model space (origin at the feet, +z forward, the right
+     * arm pivot at shoulder). The camera sits at the eye, so the rig is offset by shoulder - eye and
+     * scaled to blocks; the vanilla numbers are then applied untouched. x is mirrored because the
+     * camera looks down +z with its own +x pointing left. */
     const ap = this.armBase.position, ar = this.armBase.rotation;
     this.armRig.position.set(ap[0] / 16, ap[1] / 16, ap[2] / 16);
     this.armRig.rotation.set(ar[0] * D2R, ar[1] * D2R, ar[2] * D2R, 'ZYX');
@@ -190,9 +231,9 @@
 
     if (item.vanilla && FPP.Vanilla) {
       const tex = FPP.Vanilla.textureFor(item.vanilla.png);
-      const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5 });
+      const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
       // the game holds the sprite mirrored: blade rises to the left, hilt down at the hand
-      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.baseLayer = built;
       this.itemBone.add(built.root);
     }
@@ -222,8 +263,8 @@
         this.attachable = built;
         this.itemBone.add(built.root);
       } else if (texture && texture.image && texture.image.width > 2 && FPP.Vanilla) {
-        const mat = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.35, transparent: true, depthWrite: false });
-        const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1.6, 16), { material: mat, textureWidth: 16, textureHeight: 16 });
+        const mat = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+        const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16), { material: mat, textureWidth: 16, textureHeight: 16 });
         built.root.scale.setScalar(1.14);
         built.root.position.z = -0.6;
         this.outlineLayer = built;
@@ -261,16 +302,13 @@
     const handKey = mirror ? 'leftitem' : 'rightitem';
     const armKey = mirror ? 'leftarm' : 'rightarm';
 
-    // arm prop follows the arm animation (visual only)
+    /* Arm = the vanilla first-person base (first_person.empty_hand) plus whatever the pack's
+     * animation adds on rightarm/leftarm. The hand hangs off the end of the arm, so it follows. */
     const armPose = this.pose[armKey];
-    if (armPose) {
-      const p = armPose.position || [0, 0, 0], r = armPose.rotation || [0, 0, 0];
-      this.armBone.position.set(p[0], p[1], p[2]);
-      this.armBone.rotation.set(r[0] * D2R, r[1] * D2R, r[2] * D2R, 'ZYX');
-    } else {
-      this.armBone.position.set(0, 0, 0);
-      this.armBone.rotation.set(0, 0, 0);
-    }
+    const ap0 = armPose && armPose.position ? armPose.position : [0, 0, 0];
+    const ar0 = armPose && armPose.rotation ? armPose.rotation : [0, 0, 0];
+    this.armBone.position.set(ap0[0], ap0[1], ap0[2]);
+    this.armBone.rotation.set(ar0[0] * D2R, ar0[1] * D2R, ar0[2] * D2R, 'ZYX');
 
     // item bone = animation on rightitem/leftitem + the user's slider offset
     const ip = this.pose[handKey];
@@ -287,6 +325,27 @@
     );
     const s = uo.scale == null ? 1 : uo.scale;
     this.itemBone.scale.set(asc[0] * s, asc[1] * s, asc[2] * s);
+
+    // vanilla first-person attack: arm and item deltas from the game's own animation
+    if (this.attack.t >= 0) {
+      const a = Math.max(0, 1 - this.attack.t / this.attack.dur);
+      const v = this.vanillaAttackPose(a);
+      this.armBone.position.x += v.arm.position[0];
+      this.armBone.position.y += v.arm.position[1];
+      this.armBone.position.z += v.arm.position[2];
+      this.armBone.rotation.x += v.arm.rotation[0] * D2R;
+      this.armBone.rotation.y += v.arm.rotation[1] * D2R;
+      this.armBone.rotation.z += v.arm.rotation[2] * D2R;
+      this.itemBone.position.x += v.item.position[0];
+      this.itemBone.position.y += v.item.position[1];
+      this.itemBone.position.z += v.item.position[2];
+      this.itemBone.rotation.x += v.item.rotation[0] * D2R;
+      this.itemBone.rotation.y += v.item.rotation[1] * D2R;
+      this.itemBone.rotation.z += v.item.rotation[2] * D2R;
+    } else if (this.vanillaBob) {
+      // animation.player.first_person.breathing_bob: rightitem y = sin(life_time * 45) * 0.5
+      this.itemBone.position.y += Math.sin((performance.now() / 1000) * 45) * 0.5;
+    }
 
     if (this.attachable) FPP.Geometry.applyPose(this.attachable, this.pose, mirror);
   };
@@ -308,6 +367,13 @@
       this.swing.t += dt;
       if (this.swing.t >= this.swing.dur) { this.swing.t = -1; }
       this.updateMounts();
+    }
+    if (this.attack.t >= 0) {
+      this.attack.t += dt;
+      if (this.attack.t >= this.attack.dur) this.attack.t = -1;
+      this.applyPose(this.pose);
+    } else if (this.vanillaBob) {
+      this.applyPose(this.pose);
     }
     this.renderer.render(this.scene, this.camera);
   };
