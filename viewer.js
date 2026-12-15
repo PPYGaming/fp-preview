@@ -34,18 +34,18 @@
    * uses the hand defaults above, which were solved on the flat sword. */
   const PLACEMENTS = {
     // identifier -> { position: [x,y,z] in 1/16 block, rotation: [x,y,z] degrees, scale: n }
-    // Each of the seven vanilla items solved on its own, fitted to the game's own on-screen
-    // envelope: height 0.667 of the frame, horizontal centre 0.813, vertical centre 0.670, long
-    // axis 65 degrees with the tip up-right.
-    'minecraft:iron_sword': { position: [-19.6, -15.4, 22], rotation: [0, 0, -23.7], scale: 1.112 },
-    'minecraft:bow': { position: [-20, -20.6, 22], rotation: [0, 0, -27.1], scale: 1.293 },
-    'minecraft:crossbow': { position: [-15.1, -18.1, 22], rotation: [0, 0, -9.1], scale: 1.329 },
-    'minecraft:iron_axe': { position: [-11.6, -21.7, 22], rotation: [0, 0, -3.9], scale: 1.768 },
-    'minecraft:iron_pickaxe': { position: [-19.7, -24.7, 22], rotation: [0, 0, -30.3], scale: 1.546 },
-    'minecraft:iron_shovel': { position: [-18.6, -23, 22], rotation: [0, 0, -25.5], scale: 1.48 },
-    // the trident is a 3D attachable, so its own model needs its own placement
-    'minecraft:trident': { position: [-32.2, -24.5, 22], rotation: [0, 0, -25], scale: 0.789 },
+    // Each of the seven vanilla items solved on its own against the game's on-screen envelope:
+    // height 0.667 of the frame, horizontal centre 0.813, vertical centre 0.670, long axis 65
+    // degrees, tip up-right. Re-solved after the cube-placement fix in geometry.js.
+    'minecraft:iron_sword': { position: [-23.4, -7.3, 22], rotation: [0, 0, -23.6], scale: 1.121 },
+    'minecraft:bow': { position: [-24.8, -8.6, 22], rotation: [0, 0, -40.5], scale: 1.459 },
+    'minecraft:crossbow': { position: [-23.4, -7.7, 22], rotation: [0, 0, -13], scale: 1.504 },
+    'minecraft:iron_axe': { position: [-23.6, -11, 22], rotation: [0, 0, -9.7], scale: 2.184 },
+    'minecraft:iron_pickaxe': { position: [-24.2, -8.9, 22], rotation: [0, 0, -37.6], scale: 1.985 },
+    'minecraft:iron_shovel': { position: [-23.6, -7.8, 22], rotation: [0, 0, -27.5], scale: 1.653 },
+    'minecraft:trident': { position: [-32.2, -14.6, 22], rotation: [0, 0, -25], scale: 0.789 },
   };
+
 
   function Viewer(container) {
     this.container = container;
