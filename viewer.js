@@ -46,6 +46,15 @@
     'minecraft:trident': { position: [-29.0, -22.9, 22], rotation: [0, 0, -25], scale: 0.789 },
   };
 
+  /* Off-hand placement, per item, in the same units as PLACEMENTS. The off-hand mount applies
+   * rotation y and z negated (it is the mirrored side), so a value here is the mirror of the
+   * main-hand convention. Solved for the trident against the reference frame: head width across
+   * the shaft 0.279 of frame height (reference 0.290), prong centroid 0.185 / 0.620 (0.18 / 0.56),
+   * long axis 72.8 degrees (69.6), shaft leaving the frame at the bottom edge. */
+  const OFF_PLACEMENTS = {
+    'minecraft:trident': { position: [11.83, -41.96, 22], rotation: [0, 0, 17.4], scale: 1.542 },
+  };
+
 
   function Viewer(container) {
     this.container = container;
@@ -227,6 +236,8 @@
   };
 
   Viewer.prototype.setOffItem = async function (item, pack) {
+    this.offIdentifier = String((item && item.identifier) || '').toLowerCase();
+    this.offPlacement = OFF_PLACEMENTS[this.offIdentifier] || null;
     while (this.offItem.children.length) this.offItem.remove(this.offItem.children[0]);
     this.offItemObj = null;
     this.offDrawn = false;
@@ -298,6 +309,14 @@
           };
         });
         FPP.Geometry.applyPose(this.offItemObj, flipped, false);
+      }
+      /* A per-item off-hand placement is applied here directly: updateMounts can run before the
+       * off item exists, and the mount would then keep the previous item's placement. */
+      if (this.offPlacement) {
+        const q = this.offPlacement, qs = q.scale == null ? 1 : q.scale;
+        this.offMount.position.set(q.position[0] / 16, q.position[1] / 16, q.position[2] / 16);
+        this.offMount.rotation.set(q.rotation[0] * D2R, -q.rotation[1] * D2R, -q.rotation[2] * D2R, 'ZYX');
+        this.offMount.scale.set(-qs / 16, qs / 16, qs / 16);
       }
       this.offDrawn = true;
     }
@@ -562,7 +581,7 @@
       /* The off hand carries its own calibrated transform: the same placement values as the main
        * hand, mirrored to the other side of the frame, but solved on its own so it can match the
        * game's left-hand fractions instead of inheriting the right hand's. */
-      const ob = this.offBase || { position: [24.9, -16.4, 22], rotation: [0, 0, -17.4], scale: 0.58 };
+      const ob = this.offPlacement || this.offBase || { position: [24.9, -16.4, 22], rotation: [0, 0, -17.4], scale: 0.58 };
       const obs = ob.scale == null ? 1 : ob.scale;
       const obp = ob.position || [19.7, -23.6, 22];
       this.offMount.position.set((obp[0] + off[0]) / 16, (obp[1] + off[1]) / 16, (obp[2] + off[2]) / 16);
