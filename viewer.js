@@ -279,6 +279,26 @@
       });
       this.offItem.add(built.root);
       this.offItemObj = built;
+      const anims2 = (item.attachable && item.attachable.desc && item.attachable.desc.animations) || {};
+      const fpName2 = anims2.wield_first_person || anims2.wield
+        || (FPP.Vanilla3D && FPP.Vanilla3D.firstPersonAnimFor ? FPP.Vanilla3D.firstPersonAnimFor(item.identifier) : null);
+      this.offWieldPose = fpName2 && FPP.Vanilla3D && FPP.Vanilla3D.animations
+        ? FPP.Vanilla3D.animations[fpName2] : null;
+      // apply it now: the render loop only re-poses when something is animating
+      /* The off-hand mount carries a mirrored (negative X) scale, so the same animation would
+       * come out flipped: negate its X rotation and X position to read the same way round. */
+      if (this.offWieldPose) {
+        const flipped = {};
+        Object.keys(this.offWieldPose).forEach((b) => {
+          const a = this.offWieldPose[b];
+          flipped[b] = {
+            position: a.position ? [-a.position[0], a.position[1], a.position[2]] : null,
+            rotation: a.rotation ? [-a.rotation[0], a.rotation[1], a.rotation[2]] : null,
+            scale: a.scale || null
+          };
+        });
+        FPP.Geometry.applyPose(this.offItemObj, flipped, false);
+      }
       this.offDrawn = true;
     }
   };
@@ -357,7 +377,7 @@
   };
 
   Viewer.prototype.clearLayers = function () {
-    this.wieldPose = null;
+    this.wieldPose = null;   // the off hand's wield pose belongs to the off item, not this one
     this.armHiddenByItem = false;
     if (this.armMesh) this.armMesh.visible = this.armVisible;
     while (this.itemBone.children.length) this.itemBone.remove(this.itemBone.children[0]);
@@ -544,10 +564,20 @@
        * game's left-hand fractions instead of inheriting the right hand's. */
       const ob = this.offBase || { position: [24.9, -16.4, 22], rotation: [0, 0, -17.4], scale: 0.58 };
       const obs = ob.scale == null ? 1 : ob.scale;
-      const obp = ob.position || [24.9, -16.4, 22];
+      const obp = ob.position || [19.7, -23.6, 22];
       this.offMount.position.set((obp[0] + off[0]) / 16, (obp[1] + off[1]) / 16, (obp[2] + off[2]) / 16);
       this.offMount.rotation.set(ob.rotation[0] * D2R, -ob.rotation[1] * D2R, -ob.rotation[2] * D2R, 'ZYX');
       this.offMount.scale.set(-obs / 16, obs / 16, obs / 16);
+      if (this.offItemObj && this.offWieldPose) {
+        const fl = {};
+        Object.keys(this.offWieldPose).forEach((b) => {
+          const a = this.offWieldPose[b];
+          fl[b] = { position: a.position ? [-a.position[0], a.position[1], a.position[2]] : null,
+                    rotation: a.rotation ? [-a.rotation[0], a.rotation[1], a.rotation[2]] : null,
+                    scale: a.scale || null };
+        });
+        FPP.Geometry.applyPose(this.offItemObj, fl, false);
+      }
     }
 
     if (this.attachable) {
