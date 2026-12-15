@@ -25,7 +25,7 @@
     fov: 70
   };
   const HAND_AT_ARM_END = -12;
-  const OFF_HAND_ITEM_DRAW = false;   // see setOffItem: the mirrored item transform is not right yet        // the arm bone is 12 units long; the hand is at its end
+  const OFF_HAND_ITEM_DRAW = true;   // off-hand item draws in a mirrored mount, see applyPose
 
   function Viewer(container) {
     this.container = container;
@@ -94,12 +94,19 @@
     this.offHand = new THREE.Group();
     this.offHand.position.set(0, HAND_AT_ARM_END, 0);
     this.offBone.add(this.offHand);
+    /* The off-hand ITEM hangs off its own mount, a mirror of handMount, exactly like the main hand:
+     * the arm rig and the item mount are siblings, both placed from the hand position. Hanging the
+     * item under the arm rig put it inside the arm's rotation, which tilted the flat sprite out of
+     * the screen plane and threw it across the frame. */
+    this.offMount = new THREE.Group();
+    this.offMount.scale.setScalar(1 / 16);
+    this.scene.add(this.offMount);
     this.offItem = new THREE.Group();
     this.offItem.name = 'leftitem';
-    this.offHand.add(this.offItem);
+    this.offMount.add(this.offItem);
     this.offArmMesh = null;
     this.offItemObj = null;
-    this.offOffset = [-10.4, 2, 0];  // nudges the off hand inward; a plain mirrored hold sits at the frame edge
+    this.offOffset = [0, -1.5, 0];   // the off hand is a plain mirror of the main hand, dropped slightly
 
     this.buildArm();
     this.buildOffArm();
@@ -466,6 +473,13 @@
       this.offRig.position.copy(hand2).sub(end2);
       this.offItem.rotation.set(0, 0, 0);
       this.offItem.position.set(0, 0, 0);
+
+      /* The item mount is the main hand's mount mirrored: same hand position, same hand rotation
+       * with y and z negated, and x flipped. The item stays a flat sprite facing the eye. */
+      const hs2 = this.handBase.scale == null ? 1 : this.handBase.scale;
+      this.offMount.position.set(-hp2[0] / 16 + off[0] / 16, hp2[1] / 16 + off[1] / 16, hp2[2] / 16 + off[2] / 16);
+      this.offMount.rotation.set(hr2[0] * D2R, -hr2[1] * D2R, -hr2[2] * D2R, 'ZYX');
+      this.offMount.scale.set(-hs2 / 16, hs2 / 16, hs2 / 16);
     }
 
     if (this.attachable) FPP.Geometry.applyPose(this.attachable, this.pose, mirror);
