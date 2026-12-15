@@ -51,7 +51,7 @@
 ];
 
   // Bedrock draws sword/axe/pickaxe/shovel/bow/crossbow/trident as a flat sprite with thickness.
-  function spriteGeo(thickness, size) {
+  function spriteGeo(thickness, size, mirror) {
     const s = size || 16;
     const t = thickness || 1;
     return ({
@@ -62,6 +62,7 @@
           cubes: [{
             origin: [-s / 2, -s / 2, -t / 2],
             size: [s, s, t],
+            mirror: !!mirror,
             uv: {
               north: { uv: [0, 0], uv_size: [s, s] },
               south: { uv: [0, 0], uv_size: [s, s] },
