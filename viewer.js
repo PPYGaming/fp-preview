@@ -231,6 +231,8 @@
     this.offItemObj = null;
     this.offDrawn = false;
     if (!item) { if (this.offArmMesh) this.offArmMesh.visible = this.armVisible; return; }
+    /* The game shows no arm while an item is held: hide the off-hand arm mesh too. */
+    if (this.offArmMesh) this.offArmMesh.visible = false;
     /* Off-hand ITEM drawing is switched off until its transform is right: the mirrored assembly
      * currently draws the item sprite far too large and clipped at the frame edge. The selector and
      * the note stay, so the UI is honest instead of showing a broken shape. */
