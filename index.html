@@ -19,7 +19,7 @@
     </div>
     <div class="packbar">
       <button class="btn primary" id="btn-open">Open pack</button>
-      <input type="file" id="file-input" accept=".mcpack,.mcaddon,.zip,application/zip" hidden>
+      <input type="file" id="file-input" accept=".mcpack,application/octet-stream" hidden>
       <div class="pack-chip" id="pack-chip">
         <span class="dot"></span>
         <span id="pack-name">No pack loaded</span>
@@ -273,7 +273,7 @@
       </ul>
       <h3>Workflow</h3>
       <ol>
-        <li>Open your pack (.mcpack / .mcaddon / .zip). With nothing loaded you get the seven vanilla items.</li>
+        <li>Open your pack (.mcpack). Only .mcpack resource packs load; anything else is rejected. With nothing loaded you get the seven vanilla items.</li>
         <li>Pick the item on the left.</li>
         <li>Tick the animation you want to fix (attack, use/place, break, select, hold) and scrub the timeline.</li>
         <li>Drag position / rotation / scale until it looks right in the frame.</li>
