@@ -43,7 +43,7 @@
     'minecraft:iron_axe': { position: [-23.6, -11, 22], rotation: [0, 0, -9.7], scale: 2.184 },
     'minecraft:iron_pickaxe': { position: [-24.2, -8.9, 22], rotation: [0, 0, -37.6], scale: 1.985 },
     'minecraft:iron_shovel': { position: [-23.6, -7.8, 22], rotation: [0, 0, -27.5], scale: 1.653 },
-    'minecraft:trident': { position: [-32.2, -14.6, 22], rotation: [0, 0, -25], scale: 0.789 },
+    'minecraft:trident': { position: [-29.0, -22.9, 22], rotation: [0, 0, -25], scale: 0.789 },
   };
 
 
@@ -127,7 +127,7 @@
     this.offArmMesh = null;
     this.offItemObj = null;
     this.offOffset = [0, -1.5, 0];   // the off hand is a plain mirror of the main hand, dropped slightly
-    this.offBase = { position: [27.3, -23.4, 22], rotation: [0, 0, -17.4], scale: 0.582 };   // its own calibration
+    this.offBase = { position: [24.9, -16.4, 22], rotation: [0, 0, -17.4], scale: 0.58 };   // its own calibration
 
     this.buildArm();
     this.buildOffArm();
@@ -357,6 +357,7 @@
   };
 
   Viewer.prototype.clearLayers = function () {
+    this.wieldPose = null;
     this.armHiddenByItem = false;
     if (this.armMesh) this.armMesh.visible = this.armVisible;
     while (this.itemBone.children.length) this.itemBone.remove(this.itemBone.children[0]);
@@ -421,6 +422,16 @@
         });
         this.attachable = built;
         this.itemBone.add(built.root);
+        /* The game places a held item with the attachable's first-person wield animation, applied
+         * to the model's own bones. If the attachable names one and we have its values, apply it
+         * here rather than inventing an offset. */
+        const anims = (item.attachable && item.attachable.desc && item.attachable.desc.animations) || {};
+        const fpName = anims.wield_first_person || anims.wield
+          || (FPP.Vanilla3D && FPP.Vanilla3D.firstPersonAnimFor ? FPP.Vanilla3D.firstPersonAnimFor(item.identifier) : null);
+        const fp = fpName && FPP.Vanilla3D && FPP.Vanilla3D.animations
+          ? FPP.Vanilla3D.animations[fpName] : null;
+        this.wieldPose = fp || null;      // applied with every pose update, see applyPose
+        this.wieldAnimation = fp ? fpName : null;
       } else if (texture && texture.image && texture.image.width > 2 && !item.vanilla && FPP.Vanilla) {
         const mat = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide });
         const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16), { material: mat, textureWidth: 16, textureHeight: 16 });
@@ -531,15 +542,35 @@
       /* The off hand carries its own calibrated transform: the same placement values as the main
        * hand, mirrored to the other side of the frame, but solved on its own so it can match the
        * game's left-hand fractions instead of inheriting the right hand's. */
-      const ob = this.offBase || { position: [27.3, -23.4, 22], rotation: [0, 0, -17.4], scale: 0.582 };
+      const ob = this.offBase || { position: [24.9, -16.4, 22], rotation: [0, 0, -17.4], scale: 0.58 };
       const obs = ob.scale == null ? 1 : ob.scale;
-      const obp = ob.position || [27.3, -23.4, 22];
+      const obp = ob.position || [24.9, -16.4, 22];
       this.offMount.position.set((obp[0] + off[0]) / 16, (obp[1] + off[1]) / 16, (obp[2] + off[2]) / 16);
       this.offMount.rotation.set(ob.rotation[0] * D2R, -ob.rotation[1] * D2R, -ob.rotation[2] * D2R, 'ZYX');
       this.offMount.scale.set(-obs / 16, obs / 16, obs / 16);
     }
 
-    if (this.attachable) FPP.Geometry.applyPose(this.attachable, this.pose, mirror);
+    if (this.attachable) {
+      /* The vanilla first-person wield animation (e.g. the trident's) is the base; any animation
+       * the user or the pack plays on the same bone stacks on top of it, as the game does. */
+      const base = this.wieldPose || null;
+      let merged = this.pose;
+      if (base) {
+        merged = {};
+        const keys = Object.keys(base).concat(Object.keys(this.pose || {}));
+        keys.forEach((k) => {
+          const a = base[k] || {}, b = (this.pose || {})[k] || {};
+          const add = (p, q) => {
+            if (!p && !q) return null;
+            const x = p || [0, 0, 0], y = q || [0, 0, 0];
+            return [x[0] + y[0], x[1] + y[1], x[2] + y[2]];
+          };
+          merged[k] = { position: add(a.position, b.position), rotation: add(a.rotation, b.rotation),
+                        scale: b.scale || a.scale || null };
+        });
+      }
+      FPP.Geometry.applyPose(this.attachable, merged, mirror);
+    }
   };
 
   Viewer.prototype.resize = function () {
