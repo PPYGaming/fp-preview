@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>First-Person Pack Previewer — Minecraft Bedrock resource pack editor</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body data-view="stage">
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">◱</div>
+      <div class="brand-text">
+        <strong>First-Person Pack Previewer</strong>
+        <small>Bedrock resource pack &middot; first-person item editor</small>
+      </div>
+    </div>
+    <div class="packbar">
+      <button class="btn primary" id="btn-open">Open pack</button>
+      <button class="btn" id="btn-sample">Sample pack</button>
+      <input type="file" id="file-input" accept=".mcpack,.mcaddon,.zip,application/zip" hidden>
+      <div class="pack-chip" id="pack-chip">
+        <span class="dot"></span>
+        <span id="pack-name">No pack loaded</span>
+      </div>
+    </div>
+    <div class="topactions">
+      <button class="btn ghost" id="btn-ref" title="Show / hide the reference background">Reference</button>
+      <button class="btn ghost icon" id="btn-ref-set" title="Reference settings">⚙</button>
+      <button class="btn ghost" id="btn-shot">Save PNG</button>
+      <button class="btn ghost icon" id="btn-help" title="Help">?</button>
+    </div>
+  </header>
+
+  <main class="layout">
+
+    <!-- ---------------------------------------------------------- items -->
+    <aside class="col col-items">
+      <div class="col-head">
+        <span>Items</span>
+        <span class="pill" id="item-count">0</span>
+      </div>
+      <div class="search-wrap">
+        <input id="item-search" class="search" type="search" placeholder="Search items, identifiers…">
+      </div>
+      <div class="item-list" id="item-list">
+        <div class="empty-note">Load a pack or open the sample pack to list items.</div>
+      </div>
+      <div class="col-foot">
+        <label class="check"><input type="checkbox" id="filter-attach" checked> Attachables</label>
+        <label class="check"><input type="checkbox" id="filter-geo" checked> Raw models</label>
+      </div>
+    </aside>
+
+    <!-- ---------------------------------------------------------- stage -->
+    <section class="col col-stage">
+      <div class="viewport bg-sky" id="viewport">
+        <div class="vp-frame" id="vp-frame"><div class="ref-overlay" id="ref-overlay"></div></div>
+        <div class="vp-top">
+          <div class="vp-chip" id="vp-item">—</div>
+          <div class="vp-chip dim" id="vp-size">—</div>
+        </div>
+        <div class="crosshair" id="crosshair"></div>
+        <div class="vp-hint" id="vp-hint">Scroll or pinch to zoom is not used: the camera is the player's eye.</div>
+      </div>
+      <div class="transport">
+        <button class="btn icon play" id="btn-play" title="Play / pause (space)">▶</button>
+        <div class="timeline">
+          <input type="range" id="time" min="0" max="1" step="0.001" value="0">
+          <div class="timeline-meta"><span id="time-label">0.00 s</span><span id="anim-label">no animation</span></div>
+        </div>
+        <div class="tgroup">
+          <label class="mini">Speed <output id="speed-label">1.0×</output>
+            <input type="range" id="speed" min="0.1" max="2" step="0.1" value="1">
+          </label>
+          <label class="mini">FOV <output id="fov-label">75°</output>
+            <input type="range" id="fov" min="30" max="110" step="1" value="75">
+          </label>
+          <label class="check"><input type="checkbox" id="loop" checked> Loop</label>
+        </div>
+      </div>
+    </section>
+
+    <!-- ---------------------------------------------------------- inspector -->
+    <aside class="col col-inspector">
+      <div class="tabs" role="tablist">
+        <button class="tab active" data-tab="transform">Transform</button>
+        <button class="tab" data-tab="anim">Animations</button>
+        <button class="tab" data-tab="code">Code</button>
+        <button class="tab" data-tab="export">Export</button>
+      </div>
+
+      <div class="tabpanes">
+      <!-- transform -->
+      <div class="pane active" data-pane="transform">
+        <div class="group">
+          <div class="group-title">Hand</div>
+          <div class="seg" id="seg-hand">
+            <button data-hand="right" class="active">Right hand</button>
+            <button data-hand="left">Left hand</button>
+          </div>
+          <div class="seg small" id="seg-mount">
+            <button data-mount="hand" class="active">In hand</button>
+            <button data-mount="free">Item only</button>
+          </div>
+          <label class="check"><input type="checkbox" id="arm-visible"> Show arm (hidden in game for held items)</label>
+        </div>
+
+        <div class="group" id="variant-group">
+          <div class="group-title">Variant <span class="hint">from the attachable</span></div>
+          <label class="mini" style="min-width:0">Geometry
+            <select id="geo-variant" class="select"></select>
+          </label>
+          <label class="mini" style="min-width:0">Texture
+            <select id="tex-variant" class="select"></select>
+          </label>
+          <div class="hint" id="variant-note"></div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">Item offset <span class="hint">1/16 block units</span></div>
+          <div class="sliders" id="sliders-position"></div>
+          <div class="group-title mt">Rotation <span class="hint">degrees</span></div>
+          <div class="sliders" id="sliders-rotation"></div>
+          <div class="group-title mt">Scale</div>
+          <div class="sliders" id="sliders-scale"></div>
+          <div class="btn-row">
+            <button class="btn small" id="btn-reset-item">Reset item</button>
+            <button class="btn small" id="btn-copy-values">Copy values</button>
+            <button class="btn small" id="btn-copy-json">Copy JSON</button>
+          </div>
+        </div>
+
+        <div class="group">
+          <div class="group-title">Values written to the pack</div>
+          <pre class="readout" id="readout">—</pre>
+          <div class="hint" id="readout-source"></div>
+        </div>
+
+        <details class="group collapsible" id="calib">
+          <summary>View calibration <span class="hint">hand placement, arm prop</span></summary>
+          <div class="hint mt">The game's built-in first-person hand transform is not published, so the site uses a calibrated one. Match it to your screenshot once, then the animation values apply on top of it exactly.</div>
+          <div class="group-title mt">Hand base position</div>
+          <div class="sliders" id="sliders-handpos"></div>
+          <div class="group-title mt">Hand base rotation</div>
+          <div class="sliders" id="sliders-handrot"></div>
+          <div class="group-title mt">Arm prop</div>
+          <div class="sliders" id="sliders-arm"></div>
+          <div class="btn-row">
+            <button class="btn small" id="btn-reset-calib">Reset calibration</button>
+          </div>
+        </details>
+      </div>
+
+      <!-- animations -->
+      <div class="pane" data-pane="anim">
+        <div class="group">
+          <div class="group-title">Animations in this pack <span class="pill" id="anim-count">0</span></div>
+          <div class="hint">Ticked animations are applied together, like the game blends them. Click a name to solo it.</div>
+          <div class="anim-list" id="anim-list"></div>
+        </div>
+        <div class="group">
+          <div class="group-title">Animation controllers <span class="hint">state picker</span></div>
+          <div id="ctrl-list" class="hint">None in this pack.</div>
+        </div>
+        <div class="group">
+          <div class="group-title">Variables <span class="hint">Molang, live</span></div>
+          <div class="hint">Values the pack's Molang reads. Drag to see poses per frame (attack_time is the swing progress).</div>
+          <div class="sliders" id="var-sliders"></div>
+        </div>
+      </div>
+
+      <!-- code -->
+      <div class="pane" data-pane="code">
+        <div class="group">
+          <div class="group-title">JSON editor</div>
+          <select id="file-select" class="select"></select>
+          <div class="btn-row">
+            <button class="btn small" id="btn-validate">Validate</button>
+            <button class="btn small primary" id="btn-apply">Apply</button>
+            <button class="btn small" id="btn-revert">Revert</button>
+            <button class="btn small" id="btn-format">Format</button>
+          </div>
+          <div class="editor-wrap">
+            <div class="gutter" id="gutter">1</div>
+            <textarea id="editor" spellcheck="false" wrap="off"></textarea>
+          </div>
+          <div class="status" id="code-status">Select a file.</div>
+        </div>
+      </div>
+
+      <!-- export -->
+      <div class="pane" data-pane="export">
+        <div class="group">
+          <div class="group-title">Changed files <span class="pill" id="mod-count">0</span></div>
+          <div id="mod-list" class="mod-list"><div class="hint">Nothing changed yet. Edits you Apply in the Code tab show up here.</div></div>
+        </div>
+        <div class="group">
+          <div class="group-title">Download</div>
+          <div class="btn-row col">
+            <button class="btn primary" id="btn-dl-pack">Download pack (.mcpack)</button>
+            <button class="btn" id="btn-dl-json">Download changed JSON (.zip)</button>
+            <button class="btn" id="btn-dl-snippet">Copy animation snippet</button>
+          </div>
+          <div class="hint mt">Drop the changed files back into your pack at the same paths, or install the .mcpack straight on the phone.</div>
+        </div>
+        <div class="group">
+          <div class="group-title">Paste target</div>
+          <pre class="readout" id="snippet">—</pre>
+        </div>
+      </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- mobile tab bar -->
+  <nav class="mobile-tabs">
+    <button data-view="items">Items</button>
+    <button data-view="stage" class="active">View</button>
+    <button data-view="inspector">Edit</button>
+  </nav>
+
+  <!-- reference overlay controls -->
+  <div class="sheet" id="ref-sheet" hidden>
+    <div class="sheet-head">Reference screenshot overlay<button class="btn ghost icon" id="ref-close">×</button></div>
+    <div class="sheet-body">
+      <label class="check"><input type="checkbox" id="ref-on" checked> Show the reference behind the item</label>
+      <input type="file" id="ref-file" accept="image/*">
+      <div class="sliders" id="sliders-ref"></div>
+      <div class="hint">The bundled background is the first-person screenshot, used for framing at the same FOV. The viewport takes the image's aspect ratio, so the item sits where it would on that screen. Load your own image any time; it stays in your browser.</div>
+      <button class="btn small" id="ref-clear">Remove image</button>
+    </div>
+  </div>
+
+  <!-- help -->
+  <div class="sheet wide" id="help-sheet" hidden>
+    <div class="sheet-head">How this works<button class="btn ghost icon" id="help-close">×</button></div>
+    <div class="sheet-body prose">
+      <h3>What is exact</h3>
+      <ul>
+        <li>Geometry: bones, pivots, cubes, box UV and per-face UV are read from the pack and built the same way the game builds them.</li>
+        <li>Animations: keyframes, <code>lerp_mode</code>, <code>loop</code>, <code>animation_length</code> and the pack's Molang expressions (<code>math.*</code>, <code>query.*</code>, <code>variable.*</code>, <code>c.is_first_person</code>) are evaluated.</li>
+        <li>The item is placed by the <code>rightitem</code> / <code>leftitem</code> bone, exactly where the pack's animation puts it, relative to the hand.</li>
+        <li>Values you copy or download are the pack's own units: 1/16 block, degrees.</li>
+      </ul>
+      <h3>What is approximate</h3>
+      <ul>
+        <li>The hand: the game's built-in first-person hand transform and arm mesh are not published and are not in the resource pack. The site uses an authored placeholder arm and a calibrated hand base transform. Calibrate it once against your screenshot (View calibration), then your edits are relative to the same hand.</li>
+        <li>The arm is hidden by default, because the game hides it while you hold an item; it is a visual prop here.</li>
+        <li>Multiple animations are blended by adding rotations and positions and multiplying scale. The game's blend weights can differ.</li>
+        <li>Render controllers are read but only <code>part_visibility</code> with plain true/false is applied; Molang-driven visibility is not.</li>
+        <li>Item glint, enchant layers, lighting and world shading are not drawn. Faces are flat-lit like the game's first-person item.</li>
+        <li>Animation controllers are not simulated; you pick a state to preview.</li>
+      </ul>
+      <h3>Workflow</h3>
+      <ol>
+        <li>Open your pack (.mcpack / .mcaddon / .zip) or start from the sample.</li>
+        <li>Pick the item on the left.</li>
+        <li>Tick the animation you want to fix (attack, use/place, break, select, hold) and scrub the timeline.</li>
+        <li>Drag position / rotation / scale until it looks right in the frame.</li>
+        <li>Copy the values, or Apply your JSON edits in the Code tab and download the changed files.</li>
+      </ol>
+      <p class="hint">Nothing is uploaded. Everything runs in this browser tab.</p>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+</div>
+
+<script src="three.min.js"></script>
+<script src="jszip.min.js"></script>
+<script src="molang.js"></script>
+<script src="pack.js"></script>
+<script src="geometry.js"></script>
+<script src="anim.js"></script>
+<script src="viewer.js"></script>
+<script src="sample-pack.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

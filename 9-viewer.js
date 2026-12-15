@@ -1,0 +1,259 @@
+/* Viewer: the first-person 3D view.
+ *
+ * Coordinate model: Minecraft space, camera at the eye looking toward +z.
+ *   scene -> handMount (FP hand base transform, units) -> itemBone ("rightitem", animation + user offset)
+ *                                                       -> attachable geometry skeleton
+ *   scene -> armRig (arm base pose) -> armBone ("rightarm", arm animation) -> placeholder arm mesh
+ * The arm is a separate prop: in Bedrock first person the arm is hidden for most items and the
+ * item is drawn from the hand transform, so the item never inherits the arm's animation. */
+(function () {
+  const FPP = (window.FPP = window.FPP || {});
+  const D2R = Math.PI / 180;
+
+  const DEFAULTS = {
+    handPosition: [-9, -10, 22],      // units relative to the camera; x is negative to the screen-right
+    handRotation: [0, 0, 0],         // degrees
+    armPosition: [-8, -12, 21],      // units, arm prop only
+    armRotation: [-70, 0, -8],       // degrees
+    fov: 70
+  };
+
+  function Viewer(container) {
+    this.container = container;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setClearColor(0x000000, 0);
+    container.appendChild(this.renderer.domElement);
+    this.canvas = this.renderer.domElement;
+
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(DEFAULTS.fov, 1, 0.005, 40);
+    this.camera.position.set(0, 0, 0);
+    this.camera.rotation.set(0, Math.PI, 0); // look toward +z
+
+    this.ambient = new THREE.AmbientLight(0xffffff, 1.0);
+    this.scene.add(this.ambient);
+    this.key = new THREE.DirectionalLight(0xffffff, 0.5);
+    this.key.position.set(-0.6, 1, -1);
+    this.scene.add(this.key);
+
+    // ---- hand mount + item bone
+    this.handMount = new THREE.Group();
+    this.handMount.scale.setScalar(1 / 16);
+    this.scene.add(this.handMount);
+    this.itemBone = new THREE.Group();
+    this.itemBone.name = 'rightitem';
+    this.handMount.add(this.itemBone);
+
+    // ---- arm prop
+    this.armRig = new THREE.Group();
+    this.armRig.scale.setScalar(1 / 16);
+    this.scene.add(this.armRig);
+    this.armBone = new THREE.Group();
+    this.armBone.name = 'rightarm';
+    this.armRig.add(this.armBone);
+
+    this.freeMount = new THREE.Group();
+    this.freeMount.scale.setScalar(1 / 16);
+    this.freeMount.position.set(0, 0, 0.6);
+    this.scene.add(this.freeMount);
+
+    this.attachable = null;
+    this.armMesh = null;
+    this.armVisible = true;
+    this.mount = 'hand';
+    this.hand = 'right';
+    this.userOffset = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
+    this.handBase = { position: DEFAULTS.handPosition.slice(), rotation: DEFAULTS.handRotation.slice() };
+    this.armBase = { position: DEFAULTS.armPosition.slice(), rotation: DEFAULTS.armRotation.slice() };
+    this.fov = DEFAULTS.fov;
+    this.pose = {};
+    this.size = { w: 1, h: 1, d: 1 };
+
+    this.buildArm();
+    this.updateMounts();
+    this.resize();
+    this._loop = this._loop.bind(this);
+    this._raf = requestAnimationFrame(this._loop);
+  }
+
+  Viewer.prototype.buildArm = function () {
+    // Authored placeholder arm: 4 x 12 x 4 units with a simple generated skin, no Mojang texture.
+    const geo = new THREE.BoxGeometry(4, 12, 4);
+    const c = document.createElement('canvas');
+    c.width = 16; c.height = 16;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c98e6b'; g.fillRect(0, 0, 16, 16);
+    g.fillStyle = '#b87f5e'; g.fillRect(0, 0, 16, 4);
+    g.fillStyle = '#8b5e43'; g.fillRect(0, 4, 16, 1);
+    g.fillStyle = '#d6a07c'; g.fillRect(2, 9, 3, 4);
+    const tex = new THREE.CanvasTexture(c);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.NearestFilter;
+    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    this.armMesh = new THREE.Mesh(geo, mat);
+    this.armMesh.position.set(0, -6, 0);
+    this.armMesh.visible = false; // off by default: the game hides the arm for held items
+    this.armBone.add(this.armMesh);
+  };
+
+  Viewer.prototype.updateMounts = function () {
+    const hp = this.handBase.position, hr = this.handBase.rotation;
+    this.handMount.position.set(hp[0] / 16, hp[1] / 16, hp[2] / 16);
+    this.handMount.rotation.set(hr[0] * D2R, hr[1] * D2R, hr[2] * D2R, 'ZYX');
+    this.handMount.scale.set(this.hand === 'left' ? -1 / 16 : 1 / 16, 1 / 16, 1 / 16);
+    const ap = this.armBase.position, ar = this.armBase.rotation;
+    this.armRig.position.set(ap[0] / 16, ap[1] / 16, ap[2] / 16);
+    this.armRig.rotation.set(ar[0] * D2R, ar[1] * D2R, ar[2] * D2R, 'ZYX');
+    this.armRig.scale.set(this.hand === 'left' ? -1 / 16 : 1 / 16, 1 / 16, 1 / 16);
+  };
+
+  Viewer.prototype.setHand = function (hand) {
+    this.hand = hand === 'left' ? 'left' : 'right';
+    this.updateMounts();
+    this.applyPose(this.pose);
+  };
+
+  Viewer.prototype.setHandBase = function (position, rotation) {
+    if (position) this.handBase.position = position.slice();
+    if (rotation) this.handBase.rotation = rotation.slice();
+    this.updateMounts();
+  };
+
+  Viewer.prototype.setArmBase = function (position, rotation) {
+    if (position) this.armBase.position = position.slice();
+    if (rotation) this.armBase.rotation = rotation.slice();
+    this.updateMounts();
+  };
+
+  Viewer.prototype.setFov = function (deg) {
+    this.fov = deg;
+    this.camera.fov = deg;
+    this.camera.updateProjectionMatrix();
+  };
+
+  Viewer.prototype.setArmVisible = function (on) {
+    this.armVisible = !!on;
+    if (this.armMesh) this.armMesh.visible = !!on;
+  };
+
+  Viewer.prototype.setMount = function (mode) {
+    this.mount = mode === 'free' ? 'free' : 'hand';
+    if (this.mount === 'free') this.freeMount.add(this.itemBone);
+    else this.handMount.add(this.itemBone);
+    this.applyPose(this.pose);
+  };
+
+  Viewer.prototype.setBackground = function (name) {
+    const el = this.container.parentElement || this.container;
+    ['sky', 'dark', 'checker', 'green', 'none'].forEach((n) => el.classList.remove('bg-' + n));
+    el.classList.add('bg-' + name);
+  };
+
+  Viewer.prototype.setItem = function (item, pack) {
+    if (this.attachable) {
+      if (this.attachable.root.parent) this.attachable.root.parent.remove(this.attachable.root);
+      this.attachable = null;
+    }
+    if (!item || !item.geometry) return Promise.resolve(null);
+    const desc = (item.geometry.def && item.geometry.def.description) || {};
+    const matName = (item.attachable && item.attachable.desc.materials
+      ? (item.attachable.desc.materials.default || Object.values(item.attachable.desc.materials)[0])
+      : 'entity_alphatest') || 'entity_alphatest';
+    const texPath = item.texturePath;
+    const build = (texture) => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        alphaTest: /alpha|mask/i.test(String(matName)) ? 0.5 : 0.0
+      });
+      if (texture && texture.image) mat.map = texture;
+      else mat.color.setHex(0xff2fd0);
+      const built = FPP.Geometry.build(item.geometry.def, {
+        material: mat,
+        textureWidth: desc.texture_width || (texture && texture.image && texture.image.width) || 16,
+        textureHeight: desc.texture_height || (texture && texture.image && texture.image.height) || 16
+      });
+      // measure in model units before the 1/16 mount scale is applied
+      const box = new THREE.Box3().setFromObject(built.root);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      this.size = { w: size.x, h: size.y, d: size.z };
+      this.attachable = built;
+      this.itemBone.add(built.root);
+      this.applyPose(this.pose);
+      return built;
+    };
+    if (texPath && pack) return pack.texture(texPath).then(build).catch(() => build(null));
+    return Promise.resolve(build(null));
+  };
+
+  Viewer.prototype.setUserOffset = function (off) {
+    this.userOffset = {
+      position: (off.position || [0, 0, 0]).slice(),
+      rotation: (off.rotation || [0, 0, 0]).slice(),
+      scale: off.scale == null ? 1 : off.scale
+    };
+    this.applyPose(this.pose);
+  };
+
+  Viewer.prototype.applyPose = function (pose) {
+    this.pose = pose || {};
+    const mirror = this.hand === 'left';
+    const handKey = mirror ? 'leftitem' : 'rightitem';
+    const armKey = mirror ? 'leftarm' : 'rightarm';
+
+    // arm prop follows the arm animation (visual only)
+    const armPose = this.pose[armKey];
+    if (armPose) {
+      const p = armPose.position || [0, 0, 0], r = armPose.rotation || [0, 0, 0];
+      this.armBone.position.set(p[0], p[1], p[2]);
+      this.armBone.rotation.set(r[0] * D2R, r[1] * D2R, r[2] * D2R, 'ZYX');
+    } else {
+      this.armBone.position.set(0, 0, 0);
+      this.armBone.rotation.set(0, 0, 0);
+    }
+
+    // item bone = animation on rightitem/leftitem + the user's slider offset
+    const ip = this.pose[handKey];
+    const ap = ip && ip.position ? ip.position : [0, 0, 0];
+    const ar = ip && ip.rotation ? ip.rotation : [0, 0, 0];
+    const asc = ip && ip.scale ? ip.scale : [1, 1, 1];
+    const uo = this.userOffset;
+    this.itemBone.position.set(ap[0] + uo.position[0], ap[1] + uo.position[1], ap[2] + uo.position[2]);
+    this.itemBone.rotation.set(
+      (ar[0] + uo.rotation[0]) * D2R,
+      (ar[1] + uo.rotation[1]) * D2R,
+      (ar[2] + uo.rotation[2]) * D2R,
+      'ZYX'
+    );
+    const s = uo.scale == null ? 1 : uo.scale;
+    this.itemBone.scale.set(asc[0] * s, asc[1] * s, asc[2] * s);
+
+    if (this.attachable) FPP.Geometry.applyPose(this.attachable, this.pose, mirror);
+  };
+
+  Viewer.prototype.resize = function () {
+    const el = this.container;
+    const w = el.clientWidth || 1, h = el.clientHeight || 1;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  };
+
+  Viewer.prototype._loop = function () {
+    this._raf = requestAnimationFrame(this._loop);
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  Viewer.prototype.screenshot = function () {
+    this.renderer.render(this.scene, this.camera);
+    return this.canvas.toDataURL('image/png');
+  };
+
+  Viewer.prototype.getSize = function () { return this.size; };
+  Viewer.prototype.getHandBase = function () { return { position: this.handBase.position.slice(), rotation: this.handBase.rotation.slice() }; };
+  Viewer.prototype.getArmBase = function () { return { position: this.armBase.position.slice(), rotation: this.armBase.rotation.slice() }; };
+  Viewer.DEFAULTS = DEFAULTS;
+
+  FPP.Viewer = Viewer;
+})();
