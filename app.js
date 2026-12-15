@@ -389,7 +389,7 @@
       ? item.geometry.def.bones.reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
     const missingTex = !item.texturePath;
     $('#variant-note').textContent = (cubes ? cubes + ' cubes in this geometry' : 'this geometry has no cubes, so nothing is drawn') +
-      (missingTex ? ' · texture not in the pack' : '');
+      (missingTex ? ' · texture not found in the pack: ' + ((desc.textures && (desc.textures.default || Object.values(desc.textures)[0])) || 'no texture declared') : '');
     if (!silent) applyPoseNow();
   }
 
