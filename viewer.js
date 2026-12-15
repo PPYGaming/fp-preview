@@ -38,7 +38,7 @@
     // height 0.667 of the frame, horizontal centre 0.813, vertical centre 0.670, long axis 65
     // degrees, tip up-right. Re-solved after the cube-placement fix in geometry.js.
     'minecraft:iron_sword': { position: [-23.4, -7.3, 22], rotation: [0, 0, -23.6], scale: 1.121 },
-    'minecraft:netherite_sword': { position: [-23.4, -7.3, 22], rotation: [0, 0, -23.6], scale: 1.121 },
+    'minecraft:netherite_sword': { position: [-21.21, -7.4, 22], rotation: [0, 0, -23.6], scale: 1.319 },
     'minecraft:bow': { position: [-24.8, -8.6, 22], rotation: [0, 0, -40.5], scale: 1.459 },
     'minecraft:crossbow': { position: [-23.4, -7.7, 22], rotation: [0, 0, -13], scale: 1.504 },
     'minecraft:iron_axe': { position: [-23.6, -11, 22], rotation: [0, 0, -9.7], scale: 2.184 },
@@ -323,6 +323,11 @@
     }
   };
 
+  Viewer.prototype.setGlintVisible = function (on) {
+    this.glintVisible = !!on;
+    if (this.glintLayer) this.glintLayer.root.visible = this.glintVisible;
+  };
+
   Viewer.prototype.updateMounts = function () {
     const hp = this.handBase.position, hr = this.handBase.rotation;
     const hs = this.handBase.scale == null ? 1 : this.handBase.scale;
@@ -444,6 +449,7 @@
         const gb = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1.4, 16, true),
           { material: gm, textureWidth: 16, textureHeight: 16 });
         gb.root.renderOrder = 2;
+        gb.root.visible = this.glintVisible !== false;
         this.glintLayer = gb;
         this.itemBone.add(gb.root);
         /* The item texture loads asynchronously, so the mask is attached once its image exists;
