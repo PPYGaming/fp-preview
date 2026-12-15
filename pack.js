@@ -276,11 +276,18 @@
       FPP.Vanilla.items.forEach((v) => {
         const match = items.find((i) => String(i.identifier).toLowerCase() === v.identifier.toLowerCase());
         if (match) { match.vanilla = v; match.label = v.label; }
-        else vanillaOnly.push({
-          kind: 'vanilla', id: 'vanilla:' + v.identifier, label: v.label, identifier: v.identifier,
-          vanilla: v, geometry: null, geometryId: null, texturePath: null,
-          animations: {}, scripts: {}, renderControllers: []
-        });
+        else {
+          /* The vanilla default for this item: the game's own attachable, geometry and texture,
+           * baked in (js/vanilla3d.js). A pack's own attachable for the same item overrides it,
+           * because that path never reaches here. */
+          const v3 = FPP.Vanilla3D && FPP.Vanilla3D.for(v.identifier);
+          vanillaOnly.push({
+            kind: 'vanilla', id: 'vanilla:' + v.identifier, label: v.label, identifier: v.identifier,
+            vanilla: v, geometry: v3 ? v3.geometry : null, geometryId: v3 ? v3.geometry.id : null,
+            texturePath: null, vanillaTexture: v3 ? v3.texture : null,
+            animations: {}, scripts: {}, renderControllers: []
+          });
+        }
       });
       vanillaOnly.reverse().forEach((i) => items.unshift(i));
     }
