@@ -15,7 +15,22 @@
     const t = (V[k].attachable && V[k].attachable.description && V[k].attachable.description.textures) || {};
     Object.keys(t).forEach(function (name) { if (name === 'default' && t[name]) byPath[String(t[name]).toLowerCase()] = V[k].texture; });
   });
+  /* The vanilla first-person wield animations. A held item's first-person placement in the game is
+   * an animation on the model's bones, not a static offset: the trident's attachable names
+   * animation.trident.wield_first_person, chosen by controller.animation.trident.wield on
+   * c.is_first_person. Values read from the vanilla pack's animations.brarchive (1.26.60.23). */
+  const ANIMS = {
+    'animation.trident.wield_first_person': { pole: { position: [-4.0, -10.0, -2.0], rotation: [155.0, -15.0, 15.0] } },
+    'animation.trident.wield_first_person_riptide': { pole: { position: [-2.0, -7.0, -10.0], rotation: [180.0, 60.0, -36.0] } },
+    'animation.trident.wield_third_person': { pole: { position: [0.0, 0.0, -12.0], rotation: [90.0, 0.0, 0.0] } }
+  };
+  /* Item -> the first-person wield animation the game uses for it. 1.26.60.23's attachables do not
+   * name these (1.26.70.3's do), but the animations themselves are present, so the mapping is by
+   * item identifier. */
+  const FP_ANIM = { 'minecraft:trident': 'animation.trident.wield_first_person' };
   FPP.Vanilla3D = {
+    animations: ANIMS,
+    firstPersonAnimFor: function (id) { return FP_ANIM[String(id || '').toLowerCase()] || null; },
     entries: V,
     byId: byId,
     textureByPath: byPath,
