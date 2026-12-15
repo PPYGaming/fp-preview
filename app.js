@@ -24,7 +24,7 @@
     originals: new Map(), // path -> original text
     editing: null,
     itemStates: new Map(),
-    ref: { url: '12-reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
+    ref: { url: 'assets/reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
   };
 
   let viewer = null;
@@ -664,27 +664,84 @@
     if (offsetCtl.scale) offsetCtl.scale.set(o.scale, true);
   }
 
+  const handCtl = { position: [], rotation: [], scale: null };
+
   function buildCalibrationSliders() {
     const h = viewer.getHandBase();
     const a = viewer.getArmBase();
     const handPos = h.position.slice(), handRot = h.rotation.slice();
     const armPos = a.position.slice(), armRot = a.rotation.slice();
-    axisSliders($('#sliders-handpos'), {
-      min: -32, max: 32, step: 0.5, values: handPos, decimals: 1,
-      onChange: (v) => { viewer.setHandBase(v, null); saveCalibration(); }
+    handCtl.position = axisSliders($('#sliders-handpos'), {
+      min: -48, max: 48, step: 0.5, values: handPos, decimals: 1,
+      onChange: (v) => { viewer.setHandBase(v, null, null); saveCalibration(); }
     });
-    axisSliders($('#sliders-handrot'), {
+    handCtl.rotation = axisSliders($('#sliders-handrot'), {
       min: -180, max: 180, step: 1, values: handRot, decimals: 0,
-      onChange: (v) => { viewer.setHandBase(null, v); saveCalibration(); }
+      onChange: (v) => { viewer.setHandBase(null, v, null); saveCalibration(); }
+    });
+    handCtl.scale = makeSlider($('#sliders-handscale'), {
+      label: 'x', min: 0.2, max: 3, step: 0.01, value: h.scale == null ? 1 : h.scale, decimals: 2,
+      onInput: (v) => { viewer.setHandBase(null, null, v); saveCalibration(); }
     });
     axisSliders($('#sliders-arm'), {
       min: -180, max: 180, step: 1, values: armRot, decimals: 0,
       onChange: (v) => { viewer.setArmBase(null, v); saveCalibration(); }
     });
     axisSliders($('#sliders-arm'), {
-      min: -32, max: 32, step: 0.5, values: armPos, decimals: 1,
+      min: -48, max: 48, step: 0.5, values: armPos, decimals: 1,
       onChange: (v) => { viewer.setArmBase(v, null); saveCalibration(); }
     });
+  }
+
+  function syncHandSliders() {
+    const h = viewer.getHandBase();
+    (handCtl.position || []).forEach((c, i) => c.set(h.position[i], true));
+    (handCtl.rotation || []).forEach((c, i) => c.set(h.rotation[i], true));
+    if (handCtl.scale) handCtl.scale.set(h.scale == null ? 1 : h.scale, true);
+  }
+
+  function setHandSource(msg) {
+    const el = $('#hand-source');
+    if (el) el.textContent = msg;
+  }
+
+  /* First-person hand animations, the way packs do it: the player's first-person base pose,
+   * an animation on the rightArm bone, or a root-level hand animation. */
+  function findHandAnimations() {
+    const out = [];
+    if (!state.pack) return out;
+    state.pack.animations.forEach((rec) => {
+      const id = rec.id.toLowerCase();
+      if (!/first_person|firstperson|player\.holding|hand/.test(id)) return;
+      const bones = Object.keys((rec.def && rec.def.bones) || {}).map((b) => b.toLowerCase());
+      if (bones.indexOf('rightarm') >= 0 || bones.indexOf('rightitem') >= 0) out.push(rec);
+    });
+    return out;
+  }
+
+  function loadHandFromPack() {
+    const list = findHandAnimations();
+    if (!list.length) {
+      setHandSource('No first-person hand animation in this pack, so the calibrated hand is used.');
+      toast('This pack has no hand animation');
+      return;
+    }
+    const rec = list[0];
+    const pose = FPP.Anim.sample(rec.def, 0, makeContext());
+    const arm = pose.rightarm;
+    if (!arm) {
+      setHandSource('Found ' + rec.id + ' but it does not move the arm bone.');
+      return;
+    }
+    const p = arm.position || [0, 0, 0];
+    const r = arm.rotation || [0, 0, 0];
+    const sc = arm.scale || [1, 1, 1];
+    viewer.setHandBase([p[0], p[1], p[2]], [r[0], r[1], r[2]], sc[0]);
+    viewer.setArmBase([p[0], p[1], p[2]], [r[0], r[1], r[2]]);
+    syncHandSliders();
+    saveCalibration();
+    setHandSource('Hand loaded from ' + rec.id);
+    toast('Hand values loaded from the pack');
   }
 
   // ------------------------------------------------------------------ readout
@@ -1033,11 +1090,12 @@
     });
     $('#btn-copy-values').addEventListener('click', () => copyText($('#readout').textContent, 'Values copied'));
     $('#btn-copy-json').addEventListener('click', () => copyText(animationSnippet(), 'Animation snippet copied'));
-    $('#btn-reset-calib').addEventListener('click', () => {
-      viewer.setHandBase(FPP.Viewer.DEFAULTS.handPosition, FPP.Viewer.DEFAULTS.handRotation);
-      viewer.setArmBase(FPP.Viewer.DEFAULTS.armPosition, FPP.Viewer.DEFAULTS.armRotation);
+    $('#btn-hand-load').addEventListener('click', loadHandFromPack);
+    $('#btn-hand-reset').addEventListener('click', () => {
+      viewer.setHandBase(FPP.Viewer.DEFAULTS.handPosition, FPP.Viewer.DEFAULTS.handRotation, 1);
+      syncHandSliders();
       saveCalibration();
-      toast('Calibration reset');
+      setHandSource('Hand reset to the calibrated default.');
     });
 
     // code
@@ -1091,14 +1149,14 @@
     // reference
     $('#btn-ref').addEventListener('click', () => {
       state.ref.on = !state.ref.on;
-      if (state.ref.on && !state.ref.url) state.ref.url = '12-reference-fp.jpg';
+      if (state.ref.on && !state.ref.url) state.ref.url = 'assets/reference-fp.jpg';
       applyRefOverlay();
       toast(state.ref.on ? 'Reference background on' : 'Reference background off');
     });
     $('#btn-ref-set').addEventListener('click', () => { $('#ref-sheet').hidden = !$('#ref-sheet').hidden; });
     $('#ref-on').addEventListener('change', (e) => {
       state.ref.on = e.target.checked;
-      if (state.ref.on && !state.ref.url) state.ref.url = '12-reference-fp.jpg';
+      if (state.ref.on && !state.ref.url) state.ref.url = 'assets/reference-fp.jpg';
       applyRefOverlay();
     });
     $('#ref-close').addEventListener('click', () => { $('#ref-sheet').hidden = true; });
