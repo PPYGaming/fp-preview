@@ -127,7 +127,7 @@
 
     // restore calibration
     try {
-      const saved = JSON.parse(localStorage.getItem('fpp.calib2') || 'null');
+      const saved = JSON.parse(localStorage.getItem('fpp.calib3') || 'null');
       if (saved) {
         viewer.setHandBase(saved.handPos, saved.handRot);
         viewer.setArmBase(saved.armPos, saved.armRot);
@@ -140,7 +140,7 @@
   function saveCalibration() {
     try {
       const h = viewer.getHandBase(), a = viewer.getArmBase();
-      localStorage.setItem('fpp.calib2', JSON.stringify({ handPos: h.position, handRot: h.rotation, armPos: a.position, armRot: a.rotation }));
+      localStorage.setItem('fpp.calib3', JSON.stringify({ handPos: h.position, handRot: h.rotation, armPos: a.position, armRot: a.rotation }));
       localStorage.setItem('fpp.fov2', String(viewer.fov));
     } catch (e) { /* ignore */ }
   }
@@ -605,10 +605,11 @@
       applyPoseNow();
       toast('Pack animation: ' + String(anim.id).replace(/^animation\./, ''));
     } else {
-      viewer.playSwing(kind);
+      if (kind === 'attack') viewer.playAttack();
+      else viewer.playSwing('use');
       toast(kind === 'attack'
-        ? 'This pack has no attack animation: vanilla-style swing'
-        : 'This pack has no use / place animation: vanilla-style use');
+        ? 'This pack has no attack animation: playing the vanilla first-person attack'
+        : 'This pack has no use / place animation: vanilla use motion (approximate)');
     }
   }
 
