@@ -268,7 +268,10 @@
     await viewer.setOffItem(it, state.pack);
     const note = $('#off-note');
     if (note) {
-      note.textContent = it
+      const drew = !!(it && viewer.offDrawn);
+      note.textContent = it && !drew
+        ? 'Off hand: ' + it.label + ' selected. The off-hand copy is not drawn yet: its mirrored transform is still wrong, so the site shows nothing rather than a broken shape.'
+        : it
         ? (it.animations && Object.keys(it.animations).length
             ? 'Off hand: ' + it.label + '. The pack declares animations for it; the off hand still uses the vanilla mirrored hold.'
             : 'Off hand: ' + it.label + '. The pack ships no off-hand animation, so the vanilla mirrored hold is used, which is expected.')
@@ -734,6 +737,15 @@
       min: -180, max: 180, step: 1, values: state.offset.rotation, decimals: 0,
       onChange: (v) => { state.offset.rotation = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
     });
+    // push forward / pull back: its own control, straight onto the item's z offset
+    offsetCtl.push = makeSlider($('#sliders-push'), {
+      label: 'Z', min: -24, max: 24, step: 0.5, value: state.offset.position[2], decimals: 1,
+      onInput: (v) => {
+        state.offset.position[2] = v;
+        viewer.setUserOffset(state.offset);
+        updateReadout(); updateSnippet();
+      }
+    });
     offsetCtl.scale = makeSlider($('#sliders-scale'), {
       label: '×', min: 0.05, max: 3, step: 0.01, value: 1, decimals: 2,
       onInput: (v) => { state.offset.scale = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
@@ -745,6 +757,7 @@
     ['position', 'rotation'].forEach((k) => {
       (offsetCtl[k] || []).forEach((c, i) => c.set(o[k][i], true));
     });
+    if (offsetCtl.push) offsetCtl.push.set(o.position[2], true);
     if (offsetCtl.scale) offsetCtl.scale.set(o.scale, true);
   }
 
