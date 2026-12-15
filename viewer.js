@@ -18,7 +18,7 @@
    * The hand group sits at the end of the arm (12 units down the arm bone), so the item hangs off the
    * hand and follows it; the item's own offset stays on top of that. */
   const DEFAULTS = {
-    handPosition: [-17.3, -10.5, 22],  // hand base in camera space, 1/16 block (the game does not publish this one)
+    handPosition: [-17.3, -6, 22],  // hand base in camera space, 1/16 block (the game does not publish this one)
     handRotation: [0, 0, 0],           // degrees
     armPosition: [13.5, -10, 12],      // vanilla first_person.empty_hand, arm prop only
     armRotation: [95, -45, 115],       // vanilla first_person.empty_hand, arm prop only
@@ -164,10 +164,23 @@
      * arm pivot at shoulder). The camera sits at the eye, so the rig is offset by shoulder - eye and
      * scaled to blocks; the vanilla numbers are then applied untouched. x is mirrored because the
      * camera looks down +z with its own +x pointing left. */
-    const ap = this.armBase.position, ar = this.armBase.rotation;
-    this.armRig.position.set(ap[0] / 16, ap[1] / 16, ap[2] / 16);
-    this.armRig.rotation.set(ar[0] * D2R, ar[1] * D2R, ar[2] * D2R, 'ZYX');
-    this.armRig.scale.set(this.hand === 'left' ? -1 / 16 : 1 / 16, 1 / 16, 1 / 16);
+    /* The arm is placed from the hand, not the other way round: its far end is pinned to the hand
+     * position, and only its orientation comes from the vanilla rightarm pose. That keeps the arm
+     * and the item one assembly - the item sits in the hand at the end of the arm. */
+    /* Vanilla rightarm pose, converted into camera space: the camera looks down +z with its own
+     * +x to the left, so the model is yawed 180 degrees and y/z are mirrored. The numbers stay the
+     * game's own; only the frame changes. The arm's far end is pinned to the hand, so the arm and
+     * the item are one assembly whatever the pose is. */
+    const ar = this.armBase.rotation;
+    const armEuler = new THREE.Euler(ar[0] * D2R, -ar[1] * D2R, -ar[2] * D2R, 'ZYX');
+    const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
+      .multiply(new THREE.Quaternion().setFromEuler(armEuler));
+    this.armRig.quaternion.copy(q);
+    this.armRig.scale.set((this.hand === 'left' ? -1 : 1) / 16, 1 / 16, 1 / 16);
+    // the arm bone is 12 units long; its end sits at the hand
+    const endLocal = new THREE.Vector3(0, HAND_AT_ARM_END / 16, 0).applyQuaternion(q);
+    const handWorld = new THREE.Vector3(hp[0] / 16, hp[1] / 16, hp[2] / 16);
+    this.armRig.position.copy(handWorld).sub(endLocal);
   };
 
   Viewer.prototype.setHand = function (hand) {
@@ -229,8 +242,16 @@
     this.clearLayers();
     if (!item) return null;
 
+    /* A pack that ships its own item art replaces the vanilla sprite; the vanilla art is only the
+     * base when the pack has no usable texture of its own (or ships a 1x1 outline swatch). */
+    let packTex = null;
+    if (item.texturePath && pack) {
+      try { packTex = await pack.texture(item.texturePath); } catch (e) { packTex = null; }
+    }
+    const packTexUsable = !!(packTex && packTex.image && packTex.image.width > 2);
+
     if (item.vanilla && FPP.Vanilla) {
-      const tex = FPP.Vanilla.textureFor(item.vanilla.png);
+      const tex = packTexUsable ? packTex : FPP.Vanilla.textureFor(item.vanilla.png);
       const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
       // the game holds the sprite mirrored: blade rises to the left, hilt down at the hand
       const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
@@ -262,7 +283,7 @@
         });
         this.attachable = built;
         this.itemBone.add(built.root);
-      } else if (texture && texture.image && texture.image.width > 2 && FPP.Vanilla) {
+      } else if (texture && texture.image && texture.image.width > 2 && !item.vanilla && FPP.Vanilla) {
         const mat = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide });
         const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16), { material: mat, textureWidth: 16, textureHeight: 16 });
         built.root.scale.setScalar(1.14);
