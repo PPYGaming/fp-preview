@@ -38,6 +38,7 @@
     // height 0.667 of the frame, horizontal centre 0.813, vertical centre 0.670, long axis 65
     // degrees, tip up-right. Re-solved after the cube-placement fix in geometry.js.
     'minecraft:iron_sword': { position: [-23.4, -7.3, 22], rotation: [0, 0, -23.6], scale: 1.121 },
+    'minecraft:netherite_sword': { position: [-23.4, -7.3, 22], rotation: [0, 0, -23.6], scale: 1.121 },
     'minecraft:bow': { position: [-24.8, -8.6, 22], rotation: [0, 0, -40.5], scale: 1.459 },
     'minecraft:crossbow': { position: [-23.4, -7.7, 22], rotation: [0, 0, -13], scale: 1.504 },
     'minecraft:iron_axe': { position: [-23.6, -11, 22], rotation: [0, 0, -9.7], scale: 2.184 },
@@ -431,6 +432,28 @@
       const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.baseLayer = built;
       this.itemBone.add(built.root);
+      /* Enchanted glint: vanilla's own glint texture over the same sprite, additive and slightly
+       * proud of the surface so it does not z-fight. The engine owns the real blend and scroll;
+       * this is the simplest correct overlay of the data the pack gives us. */
+      if ((item.glint || (item.vanilla && item.vanilla.glint)) && FPP.Vanilla.glintTexture) {
+        const gm = new THREE.MeshBasicMaterial({
+          map: FPP.Vanilla.glintTexture(), alphaMap: tex, alphaTest: 0.5,
+          transparent: true, opacity: 0.5,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide
+        });
+        const gb = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1.4, 16, true),
+          { material: gm, textureWidth: 16, textureHeight: 16 });
+        gb.root.renderOrder = 2;
+        this.glintLayer = gb;
+        this.itemBone.add(gb.root);
+        /* The item texture loads asynchronously, so the mask is attached once its image exists;
+         * without it the glint would paint the sprite's transparent corners. */
+        const maskOnce = () => {
+          if (!gm.alphaMap || !gm.alphaMap.image) { setTimeout(maskOnce, 120); return; }
+          gm.alphaMap = FPP.Vanilla.maskTexture(item.vanilla.png); gm.needsUpdate = true;
+        };
+        maskOnce();
+      }
     }
 
     if (item.geometry) {
