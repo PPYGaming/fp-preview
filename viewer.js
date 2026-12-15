@@ -83,7 +83,25 @@
     this.attack = { t: -1, dur: 0.3 };   // vanilla first-person attack, attack_time 1 -> 0
     this.vanillaBob = true;              // animation.player.first_person.breathing_bob
 
+    // ---- off-hand assembly: same rig, mirrored to the other side of the screen
+    this.offRig = new THREE.Group();
+    this.offRig.scale.setScalar(1 / 16);
+    this.scene.add(this.offRig);
+    this.offBone = new THREE.Group();
+    this.offBone.name = 'leftarm';
+    this.offRig.add(this.offBone);
+    this.offHand = new THREE.Group();
+    this.offHand.position.set(0, HAND_AT_ARM_END, 0);
+    this.offBone.add(this.offHand);
+    this.offItem = new THREE.Group();
+    this.offItem.name = 'leftitem';
+    this.offHand.add(this.offItem);
+    this.offArmMesh = null;
+    this.offItemObj = null;
+    this.offOffset = [-10.4, 2, 0];  // nudges the off hand inward; a plain mirrored hold sits at the frame edge
+
     this.buildArm();
+    this.buildOffArm();
     this.updateMounts();
     this.resize();
     this._loop = this._loop.bind(this);
@@ -152,6 +170,48 @@
     this.swing.kind = kind === 'use' ? 'use' : 'attack';
     this.swing.dur = this.swing.kind === 'use' ? 0.34 : 0.28;
     this.swing.t = 0;
+  };
+
+  Viewer.prototype.buildOffArm = function () {
+    if (!this.armMesh) return;
+    const m = new THREE.Mesh(this.armMesh.geometry, this.armMesh.material);
+    m.position.set(0, -6, 0);
+    m.visible = true;
+    this.offArmMesh = m;
+    this.offBone.add(m);
+  };
+
+  /* Off hand: the pack's own off-hand item when it has one, otherwise the vanilla behaviour, which
+   * for the off hand is simply the mirrored first-person hold (the game ships no off-hand hold
+   * animation, only the crossbow and map ones). */
+  Viewer.prototype.setOffItem = async function (item, pack) {
+    while (this.offItem.children.length) this.offItem.remove(this.offItem.children[0]);
+    this.offItemObj = null;
+    if (!item) { if (this.offArmMesh) this.offArmMesh.visible = this.armVisible; return; }
+
+    let tex = null;
+    if (item.texturePath && pack) { try { tex = await pack.texture(item.texturePath); } catch (e) { tex = null; } }
+    const usable = !!(tex && tex.image && tex.image.width > 2);
+    const cubes = item.geometry ? (item.geometry.def.bones || []).reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
+
+    if (cubes > 0 && item.geometry) {
+      const desc = (item.geometry.def && item.geometry.def.description) || {};
+      const mat = new THREE.MeshBasicMaterial({ color: usable ? 0xffffff : 0x8a8f99, alphaTest: 0.5, side: THREE.DoubleSide });
+      if (usable) mat.map = tex;
+      const built = FPP.Geometry.build(item.geometry.def, {
+        material: mat,
+        textureWidth: desc.texture_width || (tex && tex.image && tex.image.width) || 16,
+        textureHeight: desc.texture_height || (tex && tex.image && tex.image.height) || 16
+      });
+      this.offItem.add(built.root);
+      this.offItemObj = built;
+    } else if (item.vanilla && FPP.Vanilla) {
+      const map = usable ? tex : FPP.Vanilla.textureFor(item.vanilla.png);
+      const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
+      this.offItem.add(built.root);
+      this.offItemObj = built;
+    }
   };
 
   Viewer.prototype.updateMounts = function () {
@@ -366,6 +426,23 @@
     } else if (this.vanillaBob) {
       // animation.player.first_person.breathing_bob: rightitem y = sin(life_time * 45) * 0.5
       this.itemBone.position.y += Math.sin((performance.now() / 1000) * 45) * 0.5;
+    }
+
+    // off hand: the same transform mirrored to the other side of the frame
+    if (this.offRig) {
+      const hp2 = this.handBase.position, hr2 = this.handBase.rotation;
+      const side2 = mirror ? 1 : -1;      // opposite side to the main hand
+      const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI)
+        .multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(
+          this.armBase.rotation[0] * D2R, -this.armBase.rotation[1] * D2R, -this.armBase.rotation[2] * D2R, 'ZYX')));
+      this.offRig.quaternion.copy(q2);
+      this.offRig.scale.set(side2 / 16, 1 / 16, 1 / 16);
+      const end2 = new THREE.Vector3(0, HAND_AT_ARM_END / 16, 0).applyQuaternion(q2);
+      const off = this.offOffset || [0, 0, 0];
+      const hand2 = new THREE.Vector3(-hp2[0] / 16 + off[0] / 16, hp2[1] / 16 + off[1] / 16, hp2[2] / 16 + off[2] / 16);
+      this.offRig.position.copy(hand2).sub(end2);
+      this.offItem.rotation.set(0, 0, 0);
+      this.offItem.position.set(0, 0, 0);
     }
 
     if (this.attachable) FPP.Geometry.applyPose(this.attachable, this.pose, mirror);
