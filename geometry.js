@@ -150,11 +150,14 @@
           const holder = new THREE.Group();
           holder.position.set(cp[0] - rec.pivot[0], cp[1] - rec.pivot[1], cp[2] - rec.pivot[2]);
           holder.rotation.set(cube.rotation[0] * D2R, cube.rotation[1] * D2R, cube.rotation[2] * D2R, 'ZYX');
-          mesh.position.set(center[0] - cp[0], center[1] - cp[1], center[2] - cp[2]);
+          /* buildCube() puts a cube's local origin at its MIN CORNER, so the mesh is placed at the
+           * cube's origin, not its centre. Using the centre shifted every cube by half its own
+           * size, which is why a long shaft drifted and small cubes did not. */
+          mesh.position.set(origin[0] - cp[0], origin[1] - cp[1], origin[2] - cp[2]);
           holder.add(mesh);
           g.add(holder);
         } else {
-          mesh.position.set(center[0] - rec.pivot[0], center[1] - rec.pivot[1], center[2] - rec.pivot[2]);
+          mesh.position.set(origin[0] - rec.pivot[0], origin[1] - rec.pivot[1], origin[2] - rec.pivot[2]);
           g.add(mesh);
         }
       });
