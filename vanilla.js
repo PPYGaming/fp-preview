@@ -66,10 +66,13 @@
             uv: {
               north: { uv: [0, 0], uv_size: [s, s] },
               south: { uv: [0, 0], uv_size: [s, s] },
-              east: { uv: [0, 0], uv_size: [t, s] },
-              west: { uv: [0, 0], uv_size: [t, s] },
-              up: { uv: [0, 0], uv_size: [s, t] },
-              down: { uv: [0, 0], uv_size: [s, t] }
+              // The four thin edges sample one texel (the sprite's empty corner) instead of a
+              // stretched slice of the artwork: that slice is what shows as pixels sticking out
+              // at the sides once the item is rotated. With alphaTest on, these faces vanish.
+              east: { uv: [0, 0], uv_size: [0, 0] },
+              west: { uv: [0, 0], uv_size: [0, 0] },
+              up: { uv: [0, 0], uv_size: [0, 0] },
+              down: { uv: [0, 0], uv_size: [0, 0] }
             }
           }]
         }]
