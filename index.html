@@ -112,6 +112,9 @@
             <button data-mount="free">Item only</button>
           </div>
           <label class="check"><input type="checkbox" id="arm-visible" checked> Show arm (hidden in game for held items)</label>
+          <div class="group-title mt">Off hand <span class="hint">vanilla behaviour unless the pack animates it</span></div>
+          <select id="off-select" class="select"><option value="">None</option></select>
+          <div class="hint" id="off-note">The off hand uses the game's own behaviour: the item is held mirrored, because no pack ships an off-hand hold animation.</div>
         </div>
 
         <div class="group" id="variant-group">
