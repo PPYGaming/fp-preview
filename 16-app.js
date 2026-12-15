@@ -1,0 +1,1162 @@
+/* App: state, panels and wiring for the First-Person Pack Previewer. */
+(function () {
+  const FPP = window.FPP;
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel));
+
+  const state = {
+    pack: null,
+    item: null,
+    items: [],
+    anims: [],            // [{name, id, def, path}]
+    active: new Set(),    // animation ids applied
+    time: 0,
+    playing: false,
+    speed: 1,
+    loop: true,
+    duration: 1,
+    hand: 'right',
+    mount: 'hand',
+    instant: false,
+    offset: { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 },
+    vars: {},
+    modified: new Map(),  // path -> object
+    originals: new Map(), // path -> original text
+    editing: null,
+    itemStates: new Map(),
+    ref: { url: 'reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
+  };
+
+  let viewer = null;
+  const ui = {};
+
+  // ------------------------------------------------------------------ helpers
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.hidden = true; }, 2200);
+  }
+
+  function download(filename, data, mime) {
+    const blob = data instanceof Blob ? data : new Blob([data], { type: mime || 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+  }
+
+  function copyText(text, label) {
+    const done = () => toast(label || 'Copied');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallback());
+    } else fallback();
+    function fallback() {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast('Copy failed'); }
+      ta.remove();
+    }
+  }
+
+  const fmt = (n, d) => {
+    const v = Number(n);
+    if (!isFinite(v)) return '0';
+    const s = v.toFixed(d == null ? 2 : d);
+    return s.replace(/\.?0+$/, '') || '0';
+  };
+
+  // ------------------------------------------------------------------ sliders
+  function makeSlider(parent, opts) {
+    const wrap = document.createElement('div');
+    wrap.className = 'slider';
+    const axis = document.createElement('span');
+    axis.className = 'axis';
+    axis.textContent = opts.label || '';
+    const range = document.createElement('input');
+    range.type = 'range';
+    range.min = opts.min; range.max = opts.max; range.step = opts.step;
+    const num = document.createElement('input');
+    num.type = 'number';
+    num.min = opts.min; num.max = opts.max; num.step = opts.step;
+    const set = (v, silent) => {
+      const val = Math.min(opts.max, Math.max(opts.min, Number(v) || 0));
+      range.value = val;
+      num.value = fmt(val, opts.decimals == null ? 2 : opts.decimals);
+      if (!silent && opts.onInput) opts.onInput(val);
+    };
+    range.addEventListener('input', () => set(range.value));
+    num.addEventListener('input', () => set(num.value));
+    num.addEventListener('change', () => set(num.value));
+    wrap.appendChild(axis); wrap.appendChild(range); wrap.appendChild(num);
+    parent.appendChild(wrap);
+    set(opts.value == null ? 0 : opts.value, true);
+    return { set, el: wrap };
+  }
+
+  function axisSliders(parent, opts) {
+    const out = [];
+    ['X', 'Y', 'Z'].forEach((ax, i) => {
+      out.push(makeSlider(parent, Object.assign({}, opts, {
+        label: ax,
+        value: (opts.value || [0, 0, 0])[i],
+        onInput: (v) => {
+          opts.values[i] = v;
+          opts.onChange(opts.values.slice());
+        }
+      })));
+    });
+    return out;
+  }
+
+  // ------------------------------------------------------------------ viewer setup
+  function initViewer() {
+    viewer = new FPP.Viewer($('#vp-frame'));
+    viewer.setBackground('sky');
+    viewer.setFov(75);
+    viewer.setMount('hand');
+    const ro = new ResizeObserver(() => layoutFrame());
+    ro.observe($('#viewport'));
+    window.addEventListener('resize', () => layoutFrame());
+    applyRefOverlay();
+
+    // restore calibration
+    try {
+      const saved = JSON.parse(localStorage.getItem('fpp.calib2') || 'null');
+      if (saved) {
+        viewer.setHandBase(saved.handPos, saved.handRot);
+        viewer.setArmBase(saved.armPos, saved.armRot);
+      }
+      const savedFov = localStorage.getItem('fpp.fov2');
+      if (savedFov) { viewer.setFov(Number(savedFov)); $('#fov').value = savedFov; $('#fov-label').textContent = savedFov + '°'; }
+    } catch (e) { /* ignore */ }
+  }
+
+  function saveCalibration() {
+    try {
+      const h = viewer.getHandBase(), a = viewer.getArmBase();
+      localStorage.setItem('fpp.calib2', JSON.stringify({ handPos: h.position, handRot: h.rotation, armPos: a.position, armRot: a.rotation }));
+      localStorage.setItem('fpp.fov2', String(viewer.fov));
+    } catch (e) { /* ignore */ }
+  }
+
+  // ------------------------------------------------------------------ pack load
+  async function loadPack(pack, label) {
+    state.pack = pack;
+    state.modified.clear();
+    state.originals.clear();
+    state.items = pack.items || [];
+    $('#pack-name').textContent = pack.name || label || 'pack';
+    $('#pack-chip').classList.add('live');
+    $('#item-count').textContent = String(state.items.length);
+    // raw model variants are noise in a pack that ships attachables: hide them by default
+    const hasAttach = state.items.some((i) => i.kind === 'attachable');
+    const rawBox = $('#filter-geo');
+    if (rawBox) rawBox.checked = !hasAttach;
+    renderItemList();
+    renderFileSelect();
+    renderMods();
+    const first = state.items.find((i) => i.kind === 'attachable') || state.items[0];
+    if (first) await selectItem(first);
+    else toast('No items found in this pack');
+    if (pack.warnings && pack.warnings.length) console.warn(pack.warnings.join('\n'));
+  }
+
+  async function openPackFile(file) {
+    try {
+      const pack = await FPP.Pack.loadFile(file);
+      await loadPack(pack, file.name);
+      toast('Loaded ' + file.name);
+    } catch (e) {
+      console.error(e);
+      toast('Could not read that pack: ' + e.message);
+    }
+  }
+
+  async function loadSample() {
+    const pack = await FPP.Pack.packFromObject(FPP.SAMPLE_PACK);
+    await pack.index();
+    await loadPack(pack, 'Sample pack');
+  }
+
+  // ------------------------------------------------------------------ item list
+  function iconFor(item) {
+    return item.texturePath || null;
+  }
+
+  function renderItemList() {
+    const list = $('#item-list');
+    const q = ($('#item-search').value || '').toLowerCase().trim();
+    const showAttach = $('#filter-attach').checked;
+    const showGeo = $('#filter-geo').checked;
+    list.innerHTML = '';
+    const items = state.items.filter((it) => {
+      if (it.kind === 'attachable' && !showAttach) return false;
+      if (it.kind === 'geometry' && !showGeo) return false;
+      if (!q) return true;
+      return (it.label + ' ' + it.identifier + ' ' + (it.geometryId || '')).toLowerCase().indexOf(q) >= 0;
+    });
+    if (!items.length) {
+      list.innerHTML = '<div class="empty-note">No items match. Load a pack or clear the search.</div>';
+      return;
+    }
+    items.forEach((it) => {
+      const row = document.createElement('div');
+      row.className = 'item' + (state.item && state.item.id === it.id ? ' active' : '');
+      row.dataset.id = it.id;
+      const ico = document.createElement('div');
+      ico.className = 'ico';
+      row.appendChild(ico);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = it.label;
+      const id = document.createElement('div'); id.className = 'id'; id.textContent = it.identifier;
+      meta.appendChild(nm); meta.appendChild(id);
+      row.appendChild(meta);
+      const tag = document.createElement('span');
+      tag.className = 'tag';
+      tag.textContent = it.kind === 'attachable' ? 'att' : 'geo';
+      row.appendChild(tag);
+      row.addEventListener('click', () => selectItem(it));
+      list.appendChild(row);
+      if (it.texturePath && state.pack) {
+        state.pack.texture(it.texturePath).then((tex) => {
+          if (!tex || !tex.image) return;
+          try {
+            const c = document.createElement('canvas');
+            c.width = tex.image.width; c.height = tex.image.height;
+            c.getContext('2d').drawImage(tex.image, 0, 0);
+            ico.style.backgroundImage = 'url(' + c.toDataURL() + ')';
+          } catch (e) { /* ignore */ }
+        });
+      }
+    });
+  }
+
+  // ------------------------------------------------------------------ hotbar
+  function renderHotbar() {
+    const bar = $('#hotbar');
+    if (!bar || !FPP.Vanilla) return;
+    bar.innerHTML = '';
+    FPP.Vanilla.items.forEach((v, i) => {
+      const slot = document.createElement('div');
+      slot.className = 'slot';
+      slot.dataset.id = v.identifier;
+      slot.title = v.label;
+      slot.style.backgroundImage = 'url(' + FPP.Vanilla.textureUrl(v) + ')';
+      const num = document.createElement('span');
+      num.textContent = String(i + 1);
+      slot.appendChild(num);
+      slot.addEventListener('click', () => {
+        const item = state.items.find((x) => String(x.identifier).toLowerCase() === v.identifier.toLowerCase());
+        if (item) selectItem(item);
+      });
+      bar.appendChild(slot);
+    });
+    updateHotbar();
+  }
+
+  function updateHotbar() {
+    const bar = $('#hotbar');
+    if (!bar) return;
+    const id = state.item ? String(state.item.identifier).toLowerCase() : '';
+    Array.prototype.forEach.call(bar.children, (slot) => {
+      slot.classList.toggle('active', String(slot.dataset.id).toLowerCase() === id);
+    });
+  }
+
+  // ------------------------------------------------------------------ select item
+  function snapshotItemState() {
+    if (!state.item) return;
+    state.itemStates.set(state.item.id, {
+      offset: JSON.parse(JSON.stringify(state.offset)),
+      active: new Set(state.active),
+      time: state.time,
+      hand: state.hand,
+      mount: state.mount
+    });
+  }
+
+  async function selectItem(item) {
+    snapshotItemState();
+    state.item = item;
+    const saved = state.itemStates.get(item.id);
+    state.offset = saved ? JSON.parse(JSON.stringify(saved.offset)) : { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
+    state.time = saved ? saved.time : 0;
+    state.hand = saved ? saved.hand : state.hand;
+    state.mount = saved ? saved.mount : state.mount;
+    state.playing = false;
+    syncOffsetSliders();
+    $$('#seg-hand button').forEach((x) => x.classList.toggle('active', x.dataset.hand === state.hand));
+    $$('#seg-mount button').forEach((x) => x.classList.toggle('active', x.dataset.mount === state.mount));
+    viewer.setHand(state.hand);
+    viewer.setMount(state.mount);
+    $('#vp-item').textContent = item.label + (item.kind === 'attachable' ? '  ·  ' + item.identifier : '');
+    $('#btn-play').textContent = '▶';
+
+    await viewer.setItem(item, state.pack);
+    const size = viewer.getSize();
+    $('#vp-size').textContent = 'model ' + fmt(size.w, 1) + ' × ' + fmt(size.h, 1) + ' × ' + fmt(size.d, 1) + ' units';
+
+    buildAnimList(item);
+    renderItemList();
+    renderCodeForItem();
+    viewer.setUserOffset(state.offset);
+    renderVariants(item);
+    updateHotbar();
+    updateReadout();
+    updateSnippet();
+    applyPoseNow();
+  }
+
+  function renderVariants(item) {
+    const gSel = $('#geo-variant'), tSel = $('#tex-variant'), note = $('#variant-note');
+    if (!gSel || !tSel) return;
+    const desc = item.attachable ? item.attachable.desc : null;
+    const geoMap = (desc && desc.geometry) || {};
+    const texMap = (desc && desc.textures) || {};
+    const gKeys = Object.keys(geoMap);
+    const tKeys = Object.keys(texMap);
+    gSel.innerHTML = gKeys.length ? gKeys.map((k) => '<option value="' + k + '">' + k + ' · ' + geoMap[k] + '</option>').join('') : '<option value="default">default</option>';
+    tSel.innerHTML = tKeys.length ? tKeys.map((k) => '<option value="' + k + '">' + k + ' · ' + texMap[k] + '</option>').join('') : '<option value="default">default</option>';
+    gSel.value = item._geoKey && gKeys.indexOf(item._geoKey) >= 0 ? item._geoKey : (gKeys[0] || 'default');
+    tSel.value = item._texKey && tKeys.indexOf(item._texKey) >= 0 ? item._texKey : (tKeys[0] || 'default');
+    note.textContent = gKeys.length ? 'The pack lists ' + gKeys.length + ' geometry variant(s); render controllers pick one by state, here you pick it yourself.' : '';
+    if (note.textContent) applyVariant(true);
+  }
+
+  async function applyVariant(silent) {
+    const item = state.item;
+    if (!item || !item.attachable) return;
+    const desc = item.attachable.desc;
+    const gk = $('#geo-variant').value, tk = $('#tex-variant').value;
+    const geoMap = desc.geometry || {}, texMap = desc.textures || {};
+    if (geoMap[gk]) {
+      const rec = state.pack.geometries.get(String(geoMap[gk]).toLowerCase());
+      if (rec) { item.geometry = rec; item.geometryId = rec.id; item._geoKey = gk; }
+    }
+    if (texMap[tk]) { item.texturePath = state.pack.resolvePath(texMap[tk]); item._texKey = tk; }
+    await viewer.setItem(item, state.pack);
+    const s = viewer.getSize();
+    $('#vp-size').textContent = 'model ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' × ' + fmt(s.d, 1) + ' units';
+    const cubes = item.geometry && item.geometry.def && item.geometry.def.bones
+      ? item.geometry.def.bones.reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
+    const missingTex = !item.texturePath;
+    $('#variant-note').textContent = (cubes ? cubes + ' cubes in this geometry' : 'this geometry has no cubes, so nothing is drawn') +
+      (missingTex ? ' · texture not in the pack' : '');
+    if (!silent) applyPoseNow();
+  }
+
+  // ------------------------------------------------------------------ animations
+  function animationRelevant(id) {
+    return /first_person|firstperson|(^|[._])fp([._]|$)|hold|idle|attack|use|place|break|mine|select|swing|equip|wield|charge|block/i.test(id);
+  }
+
+  function buildAnimList(item) {
+    const out = [];
+    const seen = new Set();
+    const map = item.animations || {};
+    Object.keys(map).forEach((name) => {
+      const id = map[name];
+      if (typeof id !== 'string') return;
+      const rec = state.pack.animations.get(id.toLowerCase());
+      if (!rec) return;
+      seen.add(id.toLowerCase());
+      out.push({ name: name, id: rec.id, def: rec.def, path: rec.path, source: 'attachable' });
+    });
+    if (state.pack) {
+      const tokens = String(item.identifier || '').toLowerCase().replace(/^[a-z0-9_]+:/, '').split(/[_\-\.]/).filter((t) => t.length > 2);
+      state.pack.animations.forEach((rec) => {
+        if (seen.has(rec.id.toLowerCase())) return;
+        const idl = rec.id.toLowerCase();
+        const named = tokens.some((t) => idl.indexOf(t) >= 0);
+        const generic = /first_person|firstperson|(^|[._])fp([._]|$)|player\.attack|player\.holding|player\.bob/i.test(idl);
+        if (!named && !generic) return;
+        if (!animationRelevant(rec.id)) return;
+        seen.add(rec.id.toLowerCase());
+        out.push({ name: rec.id.replace(/^animation\./, ''), id: rec.id, def: rec.def, path: rec.path, source: 'pack' });
+      });
+    }
+    state.anims = out;
+
+    // default active: whatever scripts.animate asks for
+    const animate = (item.scripts && item.scripts.animate) || [];
+    let active = new Set();
+    const ctx = makeContext();
+    (Array.isArray(animate) ? animate : [animate]).forEach((entry) => {
+      if (typeof entry === 'string') {
+        const rec = out.find((a) => a.name === entry || a.id === entry || a.id.toLowerCase() === ('animation.' + entry).toLowerCase());
+        if (rec) active.add(rec.id);
+      } else if (entry && typeof entry === 'object') {
+        Object.keys(entry).forEach((name) => {
+          const cond = entry[name];
+          let on = true;
+          if (typeof cond === 'string' && cond.trim()) on = !!FPP.Molang.evaluate(cond, ctx);
+          if (on) {
+            const rec = out.find((a) => a.name === name || a.id === name || a.id.toLowerCase() === ('animation.' + name).toLowerCase());
+            if (rec) active.add(rec.id);
+          }
+        });
+      }
+    });
+    // a pack that animates nothing stays unanimated: never invent a pose the pack did not ask for
+    const savedState = state.itemStates.get(item.id);
+    if (savedState && savedState.active && savedState.active.size) {
+      const keep = new Set();
+      savedState.active.forEach((id) => { if (out.some((a) => a.id === id)) keep.add(id); });
+      if (keep.size) active = keep;
+    }
+    state.active = active;
+    recomputeDuration();
+    renderAnimList();
+    renderVarSliders();
+    renderControllers(item);
+  }
+
+  function recomputeDuration() {
+    let d = 0;
+    state.active.forEach((id) => {
+      const a = state.anims.find((x) => x.id === id);
+      if (a && a.def && a.def.animation_length) d = Math.max(d, a.def.animation_length);
+    });
+    state.duration = d || 1;
+    const tl = $('#time');
+    tl.max = String(state.duration);
+    if (state.time > state.duration) state.time = 0;
+  }
+
+  function renderAnimList() {
+    const box = $('#anim-list');
+    box.innerHTML = '';
+    $('#anim-count').textContent = String(state.anims.length);
+    if (!state.anims.length) {
+      box.innerHTML = '<div class="hint">No animations found for this item. It is drawn exactly as its geometry and attachable say.</div>';
+      $('#anim-label').textContent = 'no animation';
+      return;
+    }
+    state.anims.forEach((a) => {
+      const row = document.createElement('div');
+      row.className = 'anim-row' + (state.active.has(a.id) ? ' active' : '');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.checked = state.active.has(a.id);
+      cb.addEventListener('change', () => {
+        if (cb.checked) state.active.add(a.id); else state.active.delete(a.id);
+        recomputeDuration();
+        renderAnimList();
+        applyPoseNow();
+      });
+      const nm = document.createElement('span');
+      nm.className = 'nm';
+      nm.textContent = a.name;
+      nm.title = a.id;
+      const len = document.createElement('span');
+      len.className = 'len';
+      len.textContent = a.def && a.def.animation_length ? fmt(a.def.animation_length, 2) + 's' : (a.def && a.def.loop ? 'loop' : 'static');
+      row.appendChild(cb); row.appendChild(nm); row.appendChild(len);
+      row.addEventListener('click', (e) => {
+        if (e.target === cb) return;
+        state.active = new Set([a.id]);
+        state.time = 0;
+        recomputeDuration();
+        renderAnimList();
+        applyPoseNow();
+      });
+      box.appendChild(row);
+    });
+    const primary = state.anims.find((a) => state.active.has(a.id));
+    $('#anim-label').textContent = primary ? primary.name : 'no animation';
+  }
+
+  function renderControllers(item) {
+    const box = $('#ctrl-list');
+    box.innerHTML = '';
+    const list = [];
+    const desc = item.attachable ? item.attachable.desc : null;
+    const ids = (desc && desc.animations) ? Object.values(desc.animations) : [];
+    ids.forEach((id) => {
+      const rec = state.pack.animControllers.get(String(id).toLowerCase());
+      if (rec) list.push(rec);
+    });
+    if (!list.length) {
+      box.innerHTML = '<div class="hint">None in this pack.</div>';
+      return;
+    }
+    list.forEach((rec) => {
+      const states = Object.keys((rec.def && rec.def.states) || {});
+      const sel = document.createElement('select');
+      sel.className = 'select';
+      sel.innerHTML = '<option value="">— state —</option>' + states.map((s) => '<option>' + s + '</option>').join('');
+      sel.addEventListener('change', () => {
+        const st = rec.def.states[sel.value];
+        if (!st) return;
+        const anims = (st.animations || []).map((a) => (typeof a === 'string' ? a : Object.keys(a)[0]));
+        const found = [];
+        anims.forEach((n) => {
+          const match = state.anims.find((x) => x.name === n || x.id === n || x.id.toLowerCase() === ('animation.' + n).toLowerCase());
+          if (match) found.push(match.id);
+        });
+        if (found.length) {
+          state.active = new Set(found);
+          recomputeDuration();
+          renderAnimList();
+          applyPoseNow();
+          toast('Controller state: ' + sel.value);
+        } else {
+          toast('State has no animation this item knows');
+        }
+      });
+      const label = document.createElement('div');
+      label.className = 'hint';
+      label.textContent = rec.id + ' · ' + states.length + ' states';
+      box.appendChild(label);
+      box.appendChild(sel);
+    });
+  }
+
+  function renderVarSliders() {
+    const box = $('#var-sliders');
+    box.innerHTML = '';
+    const defs = state.anims.filter((a) => state.active.has(a.id) || true).map((a) => a.def);
+    const names = FPP.Anim.collectVariables(defs);
+    if (!names.length) {
+      box.innerHTML = '<div class="hint">This pack\'s animations do not read any variables.</div>';
+      return;
+    }
+    names.forEach((n) => {
+      if (state.vars[n] == null) state.vars[n] = 0;
+      makeSlider(box, {
+        label: n.length > 9 ? n.slice(0, 8) + '…' : n,
+        min: 0, max: 1, step: 0.01, value: state.vars[n], decimals: 2,
+        onInput: (v) => { state.vars[n] = v; applyPoseNow(); }
+      });
+    });
+    const btn = document.createElement('button');
+    btn.className = 'btn small';
+    btn.textContent = 'Swing attack_time 0 → 1';
+    btn.addEventListener('click', () => swingVar('attack_time'));
+    box.appendChild(btn);
+  }
+
+  function swingVar(name) {
+    const start = performance.now();
+    const dur = 420;
+    const step = () => {
+      const k = Math.min(1, (performance.now() - start) / dur);
+      state.vars[name] = k;
+      const box = $('#var-sliders');
+      const idx = Object.keys(state.vars).indexOf(name);
+      const sl = box.children[idx];
+      if (sl) {
+        const r = sl.querySelector('input[type=range]');
+        const n = sl.querySelector('input[type=number]');
+        if (r) r.value = k;
+        if (n) n.value = fmt(k, 2);
+      }
+      applyPoseNow();
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // ------------------------------------------------------------------ pose
+  function makeContext() {
+    const vars = {
+      'query.life_time': performance.now() / 1000,
+      'life_time': performance.now() / 1000,
+      'query.anim_time': state.time,
+      'anim_time': state.time,
+      'query.time_stamp': performance.now() / 1000,
+      'time_stamp': performance.now() / 1000,
+      'query.frame_alpha': 1,
+      'frame_alpha': 1,
+      'query.modified_distance_moved': 0,
+      'modified_distance_moved': 0,
+      'query.item_remaining_use_duration': 0,
+      'item_remaining_use_duration': 0,
+      'query.main_hand_item_use_duration': 0,
+      'main_hand_item_use_duration': 0,
+      'query.main_hand_item_max_duration': 0,
+      'main_hand_item_max_duration': 0,
+      'query.item_is_charged': 0,
+      'context.is_first_person': 1,
+      'is_first_person': 1,
+      'variable.attack_time': state.vars.attack_time || 0,
+      'attack_time': state.vars.attack_time || 0,
+      'variable.attack_body_rot_y': 0,
+      'attack_body_rot_y': 0
+    };
+    Object.keys(state.vars).forEach((k) => {
+      vars['variable.' + k] = state.vars[k];
+      vars[k] = state.vars[k];
+    });
+    return new FPP.Molang.Context(vars);
+  }
+
+  function computePose() {
+    const ctx = makeContext();
+    if (state.item && state.item.scripts && state.item.scripts.pre_animation) {
+      FPP.Anim.runScripts(state.item.scripts.pre_animation, ctx);
+    }
+    let pose = {};
+    const instant = state.instant;
+    state.active.forEach((id) => {
+      const a = state.anims.find((x) => x.id === id);
+      if (!a || !a.def) return;
+      // Instant: keep only the held pose, drop equip / raise / swing timing
+      if (instant && !/hold|idle|wield|first_person|firstperson|(^|[._])fp([._]|$)/i.test(a.id)) return;
+      pose = FPP.Anim.merge(pose, FPP.Anim.sample(a.def, instant ? 0 : state.time, ctx));
+    });
+    return pose;
+  }
+
+  function applyPoseNow() {
+    if (!viewer) return;
+    viewer.setUserOffset(state.offset);
+    viewer.applyPose(computePose());
+    $('#time-label').textContent = fmt(state.time, 2) + ' s';
+  }
+
+  // ------------------------------------------------------------------ frame loop
+  let lastT = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.1, (now - lastT) / 1000);
+    lastT = now;
+    if (state.playing) {
+      state.time += dt * state.speed;
+      if (state.time >= state.duration) {
+        if (state.loop) state.time = state.time % state.duration;
+        else { state.time = state.duration; state.playing = false; $('#btn-play').textContent = '▶'; }
+      }
+      $('#time').value = String(state.time);
+      applyPoseNow();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ------------------------------------------------------------------ transform panel
+  const offsetCtl = {};
+  function buildOffsetSliders() {
+    offsetCtl.position = axisSliders($('#sliders-position'), {
+      min: -32, max: 32, step: 0.5, values: state.offset.position, decimals: 1,
+      onChange: (v) => { state.offset.position = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
+    });
+    offsetCtl.rotation = axisSliders($('#sliders-rotation'), {
+      min: -180, max: 180, step: 1, values: state.offset.rotation, decimals: 0,
+      onChange: (v) => { state.offset.rotation = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
+    });
+    offsetCtl.scale = makeSlider($('#sliders-scale'), {
+      label: '×', min: 0.05, max: 3, step: 0.01, value: 1, decimals: 2,
+      onInput: (v) => { state.offset.scale = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
+    });
+  }
+
+  function syncOffsetSliders() {
+    const o = state.offset;
+    ['position', 'rotation'].forEach((k) => {
+      (offsetCtl[k] || []).forEach((c, i) => c.set(o[k][i], true));
+    });
+    if (offsetCtl.scale) offsetCtl.scale.set(o.scale, true);
+  }
+
+  function buildCalibrationSliders() {
+    const h = viewer.getHandBase();
+    const a = viewer.getArmBase();
+    const handPos = h.position.slice(), handRot = h.rotation.slice();
+    const armPos = a.position.slice(), armRot = a.rotation.slice();
+    axisSliders($('#sliders-handpos'), {
+      min: -32, max: 32, step: 0.5, values: handPos, decimals: 1,
+      onChange: (v) => { viewer.setHandBase(v, null); saveCalibration(); }
+    });
+    axisSliders($('#sliders-handrot'), {
+      min: -180, max: 180, step: 1, values: handRot, decimals: 0,
+      onChange: (v) => { viewer.setHandBase(null, v); saveCalibration(); }
+    });
+    axisSliders($('#sliders-arm'), {
+      min: -180, max: 180, step: 1, values: armRot, decimals: 0,
+      onChange: (v) => { viewer.setArmBase(null, v); saveCalibration(); }
+    });
+    axisSliders($('#sliders-arm'), {
+      min: -32, max: 32, step: 0.5, values: armPos, decimals: 1,
+      onChange: (v) => { viewer.setArmBase(v, null); saveCalibration(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ readout
+  function baseAnimValues() {
+    // the pose the active animations give the item bone at the current time
+    const pose = computePose();
+    const key = state.hand === 'left' ? 'leftitem' : 'rightitem';
+    const p = pose[key];
+    return {
+      position: p && p.position ? p.position : [0, 0, 0],
+      rotation: p && p.rotation ? p.rotation : [0, 0, 0],
+      scale: p && p.scale ? p.scale : [1, 1, 1]
+    };
+  }
+
+  function totalValues() {
+    const b = baseAnimValues();
+    const o = state.offset;
+    return {
+      position: [b.position[0] + o.position[0], b.position[1] + o.position[1], b.position[2] + o.position[2]],
+      rotation: [b.rotation[0] + o.rotation[0], b.rotation[1] + o.rotation[1], b.rotation[2] + o.rotation[2]],
+      scale: [b.scale[0] * o.scale, b.scale[1] * o.scale, b.scale[2] * o.scale]
+    };
+  }
+
+  function updateReadout() {
+    if (!state.item) { $('#readout').textContent = '—'; return; }
+    const t = totalValues();
+    const bone = state.hand === 'left' ? 'leftitem' : 'rightitem';
+    const obj = {};
+    obj[bone] = {
+      position: t.position.map((v) => Number(fmt(v, 2))),
+      rotation: t.rotation.map((v) => Number(fmt(v, 2))),
+      scale: Number(fmt(t.scale[0], 3))
+    };
+    $('#readout').textContent = JSON.stringify(obj, null, 2);
+    const anim = state.anims.find((a) => state.active.has(a.id));
+    const b = baseAnimValues();
+    $('#readout-source').textContent = anim
+      ? anim.id + ' at ' + fmt(state.time, 2) + 's gives ' + JSON.stringify(b.position.map((v) => Number(fmt(v, 2)))) + ' / ' + JSON.stringify(b.rotation.map((v) => Number(fmt(v, 2)))) + ', your offset adds the rest.'
+      : 'No animation is applied; the values are your offset alone.';
+  }
+
+  function animationSnippet() {
+    const t = totalValues();
+    const bone = state.hand === 'left' ? 'leftitem' : 'rightitem';
+    const id = 'animation.' + (state.item ? state.item.identifier.replace(/[^a-z0-9_]/gi, '_') : 'item') + '.hold';
+    const obj = {};
+    obj[id] = {
+      loop: true,
+      bones: (function () {
+        const b = {};
+        b[bone] = {
+          position: t.position.map((v) => Number(fmt(v, 2))),
+          rotation: t.rotation.map((v) => Number(fmt(v, 2))),
+          scale: Number(fmt(t.scale[0], 3))
+        };
+        return b;
+      })()
+    };
+    return JSON.stringify(obj, null, 2);
+  }
+
+  function updateSnippet() {
+    $('#snippet').textContent = state.item ? animationSnippet() : '—';
+  }
+
+  // ------------------------------------------------------------------ code panel
+  function editableFiles() {
+    if (!state.pack) return [];
+    const paths = Array.from(state.pack.files.keys())
+      .filter((p) => /\.json$/.test(p))
+      .map((p) => state.pack.files.get(p).path);
+    const score = (p) => {
+      if (/^attachables\//i.test(p)) return 0;
+      if (/^animations\//i.test(p)) return 1;
+      if (/^models\//i.test(p)) return 2;
+      if (/render_controllers|animation_controllers/i.test(p)) return 3;
+      return 4;
+    };
+    paths.sort((a, b) => score(a) - score(b) || a.localeCompare(b));
+    return paths;
+  }
+
+  function renderFileSelect(preferred) {
+    const sel = $('#file-select');
+    const files = editableFiles();
+    sel.innerHTML = files.map((f) => '<option value="' + f + '">' + f + '</option>').join('');
+    if (preferred && files.indexOf(preferred) >= 0) sel.value = preferred;
+    else if (state.item && state.item.attachable) sel.value = state.item.attachable.path;
+  }
+
+  function renderCodeForItem() {
+    if (!state.pack) return;
+    const preferred = state.item && state.item.attachable ? state.item.attachable.path : null;
+    renderFileSelect(preferred);
+    if ($('#file-select').value) loadEditorFile($('#file-select').value);
+  }
+
+  async function loadEditorFile(path) {
+    state.editing = path;
+    let text = null;
+    if (state.modified.has(path)) {
+      text = JSON.stringify(state.modified.get(path), null, 2);
+    } else {
+      if (!state.originals.has(path)) {
+        const t = await state.pack.text(path);
+        state.originals.set(path, t);
+      }
+      text = state.originals.get(path);
+    }
+    $('#editor').value = text || '';
+    updateGutter();
+    setStatus('Loaded ' + path);
+  }
+
+  function updateGutter() {
+    const lines = ($('#editor').value.match(/\n/g) || []).length + 1;
+    let s = '';
+    for (let i = 1; i <= lines; i++) s += i + '\n';
+    $('#gutter').textContent = s;
+    $('#gutter').scrollTop = $('#editor').scrollTop;
+  }
+
+  function setStatus(msg, kind) {
+    const el = $('#code-status');
+    el.textContent = msg;
+    el.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function validateEditor() {
+    const text = $('#editor').value;
+    try {
+      const obj = FPP.Pack.parseJson(text);
+      setStatus('✓ valid JSON', 'ok');
+      return { ok: true, obj };
+    } catch (e) {
+      const m = /position (\d+)/.exec(e.message);
+      let detail = e.message;
+      if (m) {
+        const line = Number(m[1]);
+        const lines = text.split('\n');
+        detail += '  →  line ' + line + ': ' + (lines[line - 1] || '').slice(0, 80);
+      }
+      setStatus('✗ ' + detail, 'err');
+      return { ok: false };
+    }
+  }
+
+  async function applyEditor() {
+    const res = validateEditor();
+    if (!res.ok) { toast('Fix the JSON first'); return; }
+    const path = state.editing;
+    if (!path) return;
+    state.pack.setJson(path, res.obj);
+    state.modified.set(path, res.obj);
+    renderMods();
+    await reindexAndRefresh();
+    setStatus('✓ applied to the scene and queued for download', 'ok');
+    toast('Applied ' + path.split('/').pop());
+  }
+
+  async function reindexAndRefresh() {
+    if (!state.pack) return;
+    const keepId = state.item ? state.item.id : null;
+    const keepTime = state.time;
+    await state.pack.index();
+    state.items = state.pack.items;
+    $('#item-count').textContent = String(state.items.length);
+    const again = state.items.find((i) => i.id === keepId) || state.items[0];
+    if (again) {
+      await selectItem(again);
+      state.time = Math.min(keepTime, state.duration);
+      $('#time').value = String(state.time);
+      applyPoseNow();
+    }
+    renderMods();
+    updateSnippet();
+  }
+
+  function renderMods() {
+    const box = $('#mod-list');
+    $('#mod-count').textContent = String(state.modified.size);
+    box.innerHTML = '';
+    if (!state.modified.size) {
+      box.innerHTML = '<div class="hint">Nothing changed yet. Edits you Apply in the Code tab show up here.</div>';
+      return;
+    }
+    state.modified.forEach((obj, path) => {
+      const row = document.createElement('div');
+      row.className = 'mod-row';
+      const p = document.createElement('span'); p.className = 'p'; p.textContent = path;
+      const dl = document.createElement('button');
+      dl.className = 'btn small'; dl.textContent = 'JSON';
+      dl.addEventListener('click', () => download(path.split('/').pop(), JSON.stringify(obj, null, 2), 'application/json'));
+      row.appendChild(p); row.appendChild(dl);
+      box.appendChild(row);
+    });
+  }
+
+  // ------------------------------------------------------------------ export
+  async function downloadPack() {
+    if (!state.pack) return;
+    const zip = new JSZip();
+    const entries = Array.from(state.pack.files.values());
+    for (const f of entries) {
+      const mod = state.modified.get(f.path);
+      if (mod) zip.file(f.path, JSON.stringify(mod, null, 2));
+      else {
+        const bytes = await f.bytes();
+        if (bytes && bytes.length) zip.file(f.path, bytes);
+      }
+    }
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    download((state.pack.name || 'pack').replace(/\.(mcpack|mcaddon|zip)$/i, '') + '.mcpack', blob);
+    toast('Pack downloaded');
+  }
+
+  async function downloadChangedJson() {
+    if (!state.modified.size) { toast('Nothing changed yet'); return; }
+    const zip = new JSZip();
+    state.modified.forEach((obj, path) => zip.file(path, JSON.stringify(obj, null, 2)));
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    download('changed-json.zip', blob);
+  }
+
+  // ------------------------------------------------------------------ reference background
+  /* The viewport takes the reference image's aspect ratio, so the 3D frame and the
+   * screenshot share one coordinate space: the item sits exactly where it would on that screen. */
+  function layoutFrame() {
+    const vp = $('#viewport'), f = $('#vp-frame');
+    if (!vp || !f) return;
+    const vw = vp.clientWidth, vh = vp.clientHeight;
+    let w = vw, h = vh;
+    if (state.ref.on && state.ref.aspect) {
+      const ar = state.ref.aspect;
+      w = vw; h = w / ar;
+      if (h > vh) { h = vh; w = h * ar; }
+    }
+    f.style.width = Math.round(w) + 'px';
+    f.style.height = Math.round(h) + 'px';
+    f.style.left = Math.round((vw - w) / 2) + 'px';
+    f.style.top = Math.round((vh - h) / 2) + 'px';
+    if (viewer) viewer.resize();
+  }
+
+  function applyRefOverlay() {
+    const frame = $('#vp-frame'), veil = $('#ref-overlay');
+    const on = state.ref.on && !!state.ref.url;
+    frame.style.backgroundImage = on ? 'url(' + state.ref.url + ')' : 'none';
+    veil.style.background = on ? '#0b0d11' : 'none';
+    veil.style.opacity = on ? String(Math.max(0, 1 - state.ref.opacity)) : '0';
+    const box = $('#ref-on');
+    if (box) box.checked = !!state.ref.on;
+    const btn = $('#btn-ref');
+    if (btn) btn.classList.toggle('primary', !!state.ref.on);
+    const vp = $('#viewport');
+    vp.classList.toggle('bg-dark', on);
+    vp.classList.toggle('bg-sky', !on);
+    layoutFrame();
+  }
+
+  function buildRefSliders() {
+    const box = $('#sliders-ref');
+    box.innerHTML = '';
+    makeSlider(box, {
+      label: 'show', min: 0, max: 1, step: 0.01, value: state.ref.opacity, decimals: 2,
+      onInput: (v) => { state.ref.opacity = v; applyRefOverlay(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ wiring
+  function wire() {
+    $('#btn-open').addEventListener('click', () => $('#file-input').click());
+    $('#file-input').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) openPackFile(f);
+      e.target.value = '';
+    });
+    $('#btn-sample').addEventListener('click', () => loadSample());
+    $('#item-search').addEventListener('input', renderItemList);
+    $('#filter-attach').addEventListener('change', renderItemList);
+    $('#filter-geo').addEventListener('change', renderItemList);
+
+    // hand / mount / arm
+    $$('#seg-hand button').forEach((b) => b.addEventListener('click', () => {
+      $$('#seg-hand button').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      state.hand = b.dataset.hand;
+      viewer.setHand(state.hand);
+      updateReadout();
+      updateSnippet();
+    }));
+    $$('#seg-mount button').forEach((b) => b.addEventListener('click', () => {
+      $$('#seg-mount button').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      state.mount = b.dataset.mount;
+      viewer.setMount(state.mount);
+    }));
+    $('#arm-visible').addEventListener('change', (e) => viewer.setArmVisible(e.target.checked));
+    $('#geo-variant').addEventListener('change', () => applyVariant());
+    $('#tex-variant').addEventListener('change', () => applyVariant());
+
+    // transport
+    $('#btn-play').addEventListener('click', () => {
+      state.playing = !state.playing;
+      $('#btn-play').textContent = state.playing ? '❚❚' : '▶';
+      if (state.playing && state.time >= state.duration) state.time = 0;
+    });
+    $('#time').addEventListener('input', (e) => {
+      state.time = Number(e.target.value);
+      state.playing = false;
+      $('#btn-play').textContent = '▶';
+      applyPoseNow();
+      updateReadout();
+    });
+    $('#speed').addEventListener('input', (e) => {
+      state.speed = Number(e.target.value);
+      $('#speed-label').textContent = state.speed.toFixed(1) + '×';
+    });
+    $('#fov').addEventListener('input', (e) => {
+      const v = Number(e.target.value);
+      viewer.setFov(v);
+      $('#fov-label').textContent = v + '°';
+      saveCalibration();
+    });
+    $('#loop').addEventListener('change', (e) => { state.loop = e.target.checked; });
+    $('#instant').addEventListener('change', (e) => { state.instant = e.target.checked; applyPoseNow(); updateReadout(); });
+
+    // tabs
+    $$('.tab').forEach((t) => t.addEventListener('click', () => {
+      $$('.tab').forEach((x) => x.classList.remove('active'));
+      $$('.pane').forEach((p) => p.classList.remove('active'));
+      t.classList.add('active');
+      const pane = $('.pane[data-pane="' + t.dataset.tab + '"]');
+      if (pane) pane.classList.add('active');
+    }));
+
+    // transform actions
+    $('#btn-reset-item').addEventListener('click', () => {
+      state.offset = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
+      syncOffsetSliders();
+      viewer.setUserOffset(state.offset);
+      updateReadout();
+      updateSnippet();
+    });
+    $('#btn-copy-values').addEventListener('click', () => copyText($('#readout').textContent, 'Values copied'));
+    $('#btn-copy-json').addEventListener('click', () => copyText(animationSnippet(), 'Animation snippet copied'));
+    $('#btn-reset-calib').addEventListener('click', () => {
+      viewer.setHandBase(FPP.Viewer.DEFAULTS.handPosition, FPP.Viewer.DEFAULTS.handRotation);
+      viewer.setArmBase(FPP.Viewer.DEFAULTS.armPosition, FPP.Viewer.DEFAULTS.armRotation);
+      saveCalibration();
+      toast('Calibration reset');
+    });
+
+    // code
+    $('#file-select').addEventListener('change', (e) => loadEditorFile(e.target.value));
+    $('#editor').addEventListener('input', updateGutter);
+    $('#editor').addEventListener('scroll', () => { $('#gutter').scrollTop = $('#editor').scrollTop; });
+    $('#editor').addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const ta = e.target;
+        const s = ta.selectionStart;
+        ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(ta.selectionEnd);
+        ta.selectionStart = ta.selectionEnd = s + 2;
+        updateGutter();
+      }
+    });
+    $('#btn-validate').addEventListener('click', validateEditor);
+    $('#btn-apply').addEventListener('click', applyEditor);
+    $('#btn-revert').addEventListener('click', async () => {
+      if (!state.editing) return;
+      state.modified.delete(state.editing);
+      state.originals.delete(state.editing);
+      await state.pack.index();
+      await loadEditorFile(state.editing);
+      await reindexAndRefresh();
+      renderMods();
+      toast('Reverted');
+    });
+    $('#btn-format').addEventListener('click', () => {
+      const res = validateEditor();
+      if (!res.ok) return;
+      $('#editor').value = JSON.stringify(res.obj, null, 2);
+      updateGutter();
+      setStatus('✓ formatted', 'ok');
+    });
+
+    // export
+    $('#btn-dl-pack').addEventListener('click', downloadPack);
+    $('#btn-dl-json').addEventListener('click', downloadChangedJson);
+    $('#btn-dl-snippet').addEventListener('click', () => copyText(animationSnippet(), 'Snippet copied'));
+
+    // screenshot
+    $('#btn-shot').addEventListener('click', () => {
+      const url = viewer.screenshot();
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'first-person-preview.png';
+      a.click();
+    });
+
+    // reference
+    $('#btn-ref').addEventListener('click', () => {
+      state.ref.on = !state.ref.on;
+      if (state.ref.on && !state.ref.url) state.ref.url = 'reference-fp.jpg';
+      applyRefOverlay();
+      toast(state.ref.on ? 'Reference background on' : 'Reference background off');
+    });
+    $('#btn-ref-set').addEventListener('click', () => { $('#ref-sheet').hidden = !$('#ref-sheet').hidden; });
+    $('#ref-on').addEventListener('change', (e) => {
+      state.ref.on = e.target.checked;
+      if (state.ref.on && !state.ref.url) state.ref.url = 'reference-fp.jpg';
+      applyRefOverlay();
+    });
+    $('#ref-close').addEventListener('click', () => { $('#ref-sheet').hidden = true; });
+    $('#ref-file').addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const fr = new FileReader();
+      fr.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          state.ref.url = fr.result;
+          state.ref.aspect = img.naturalWidth / img.naturalHeight;
+          state.ref.on = true;
+          applyRefOverlay();
+          toast('Reference loaded');
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(f);
+    });
+    $('#ref-clear').addEventListener('click', () => { state.ref.url = null; state.ref.on = false; applyRefOverlay(); });
+
+    // help
+    $('#btn-help').addEventListener('click', () => { $('#help-sheet').hidden = !$('#help-sheet').hidden; });
+    $('#help-close').addEventListener('click', () => { $('#help-sheet').hidden = true; });
+
+    // mobile tabs
+    $$('.mobile-tabs button').forEach((b) => b.addEventListener('click', () => {
+      $$('.mobile-tabs button').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      document.body.dataset.view = b.dataset.view;
+      setTimeout(() => viewer.resize(), 30);
+    }));
+
+    // keyboard
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
+      if (e.code === 'Space') { e.preventDefault(); $('#btn-play').click(); }
+      if (e.key === 'ArrowRight') { state.time = Math.min(state.duration, state.time + 0.02); $('#time').value = state.time; applyPoseNow(); }
+      if (e.key === 'ArrowLeft') { state.time = Math.max(0, state.time - 0.02); $('#time').value = state.time; applyPoseNow(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ boot
+  async function boot() {
+    initViewer();
+    buildOffsetSliders();
+    buildCalibrationSliders();
+    buildRefSliders();
+    wire();
+    viewer.setUserOffset(state.offset);
+    renderHotbar();
+    await loadSample();
+    requestAnimationFrame(frame);
+    // expose a tiny test hook for automated checks
+    window.FPP_APP = { state: state, viewer: viewer, selectItem: selectItem, loadPack: loadPack };
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
