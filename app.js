@@ -161,6 +161,7 @@
     renderItemList();
     renderFileSelect();
     renderMods();
+    renderOffHandOptions();
     const first = state.items.find((i) => i.kind === 'attachable') || state.items[0];
     if (first) await selectItem(first);
     else toast('No items found in this pack');
@@ -247,6 +248,35 @@
   }
 
   // ------------------------------------------------------------------ hotbar
+  // ------------------------------------------------------------------ off hand
+  function renderOffHandOptions() {
+    const sel = $('#off-select');
+    if (!sel) return;
+    const keep = sel.value;
+    sel.innerHTML = '<option value="">None</option>';
+    state.items.forEach((it) => {
+      const o = document.createElement('option');
+      o.value = it.id;
+      o.textContent = it.label + '  ·  ' + it.identifier;
+      sel.appendChild(o);
+    });
+    if (keep) sel.value = keep;
+  }
+
+  async function setOffHand(id) {
+    const it = id ? state.items.find((x) => x.id === id) : null;
+    await viewer.setOffItem(it, state.pack);
+    const note = $('#off-note');
+    if (note) {
+      note.textContent = it
+        ? (it.animations && Object.keys(it.animations).length
+            ? 'Off hand: ' + it.label + '. The pack declares animations for it; the off hand still uses the vanilla mirrored hold.'
+            : 'Off hand: ' + it.label + '. The pack ships no off-hand animation, so the vanilla mirrored hold is used, which is expected.')
+        : 'No off-hand item.';
+    }
+    updateReadout();
+  }
+
   function renderHotbar() {
     const bar = $('#hotbar');
     if (!bar || !FPP.Vanilla) return;
@@ -1100,6 +1130,7 @@
       viewer.setMount(state.mount);
     }));
     $('#arm-visible').addEventListener('change', (e) => viewer.setArmVisible(e.target.checked));
+    $('#off-select').addEventListener('change', (e) => setOffHand(e.target.value));
     $('#geo-variant').addEventListener('change', () => applyVariant());
     $('#tex-variant').addEventListener('change', () => applyVariant());
 
