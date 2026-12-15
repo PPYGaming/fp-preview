@@ -24,7 +24,8 @@
     armRotation: [95, -45, 115],       // vanilla first_person.empty_hand, arm prop only
     fov: 70
   };
-  const HAND_AT_ARM_END = -12;        // the arm bone is 12 units long; the hand is at its end
+  const HAND_AT_ARM_END = -12;
+  const OFF_HAND_ITEM_DRAW = false;   // see setOffItem: the mirrored item transform is not right yet        // the arm bone is 12 units long; the hand is at its end
 
   function Viewer(container) {
     this.container = container;
@@ -187,17 +188,44 @@
   Viewer.prototype.setOffItem = async function (item, pack) {
     while (this.offItem.children.length) this.offItem.remove(this.offItem.children[0]);
     this.offItemObj = null;
+    this.offDrawn = false;
     if (!item) { if (this.offArmMesh) this.offArmMesh.visible = this.armVisible; return; }
+    /* Off-hand ITEM drawing is switched off until its transform is right: the mirrored assembly
+     * currently draws the item sprite far too large and clipped at the frame edge. The selector and
+     * the note stay, so the UI is honest instead of showing a broken shape. */
+    if (OFF_HAND_ITEM_DRAW !== true) { this.offDrawn = false; return; }
 
     let tex = null;
     if (item.texturePath && pack) { try { tex = await pack.texture(item.texturePath); } catch (e) { tex = null; } }
     const usable = !!(tex && tex.image && tex.image.width > 2);
     const cubes = item.geometry ? (item.geometry.def.bones || []).reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
 
-    if (cubes > 0 && item.geometry) {
+    // the seven vanilla items keep their game sprite in the off hand, exactly as in the main hand
+    const vanillaRec = item.vanilla || (FPP.Vanilla && FPP.Vanilla.items.find(
+      (v) => String(v.identifier).toLowerCase() === String(item.identifier || '').toLowerCase()));
+    if (vanillaRec && FPP.Vanilla) {
+      // the pack texture may still be loading; the vanilla loader sets its own image callback, so
+      // only use the pack texture when it is already decoded
+      /* Use the game's own 16x16 sprite. A pack that models items in 3D ships a texture atlas
+       * instead, and drawing that as a sprite shows fragments of the atlas. */
+      const map = FPP.Vanilla.textureFor(vanillaRec.png);
+      const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
+      this.offItem.add(built.root);
+      this.offItemObj = built;
+      // the sprite texture decodes asynchronously; keep the mesh, then drop it only if the image
+      // never arrives, so a missing texture never shows as a blank shape
+      const rootRef = built.root;
+      setTimeout(() => {
+        if (map && map.image) { this.offDrawn = true; return; }
+        if (rootRef.parent === this.offItem) this.offItem.remove(rootRef);
+      }, 700);
+      return;
+    }
+    if (cubes > 0 && item.geometry && usable) {
       const desc = (item.geometry.def && item.geometry.def.description) || {};
-      const mat = new THREE.MeshBasicMaterial({ color: usable ? 0xffffff : 0x8a8f99, alphaTest: 0.5, side: THREE.DoubleSide });
-      if (usable) mat.map = tex;
+      const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, alphaTest: 0.5, side: THREE.DoubleSide });
+      mat.map = tex;
       const built = FPP.Geometry.build(item.geometry.def, {
         material: mat,
         textureWidth: desc.texture_width || (tex && tex.image && tex.image.width) || 16,
@@ -205,12 +233,7 @@
       });
       this.offItem.add(built.root);
       this.offItemObj = built;
-    } else if (item.vanilla && FPP.Vanilla) {
-      const map = usable ? tex : FPP.Vanilla.textureFor(item.vanilla.png);
-      const mat = new THREE.MeshBasicMaterial({ map, alphaTest: 0.5, side: THREE.DoubleSide });
-      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
-      this.offItem.add(built.root);
-      this.offItemObj = built;
+      this.offDrawn = true;
     }
   };
 
