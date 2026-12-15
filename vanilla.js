@@ -1,7 +1,10 @@
 /* Vanilla base layer: Bedrock's default item art, so a pack that only adds an outline
  * still renders as the real Minecraft item. Textures are the vanilla Bedrock item sprites
- * (Mojang assets, bundled at the owner's request). Geometry is the flat extruded sprite the
- * game uses for these items: a 16x16 quad with one unit of thickness. */
+ * (Mojang assets, bundled at the owner's request).
+ *
+ * Geometry is the game's own geometry.item_sprite, copied from the vanilla resource pack
+ * (1.26.60.23): a single 16x16 cube with size [16,16,0] - zero thickness, box UV [0,0].
+ * Vanilla held items are flat planes, which is why they show no side faces at all. */
 (function () {
   const FPP = (window.FPP = window.FPP || {});
 
