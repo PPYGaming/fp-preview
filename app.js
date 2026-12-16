@@ -1097,23 +1097,85 @@
   function placementFiles(item, offset) {
     const short = String(item.identifier).split(':').pop();
     const animName = placementAnimName(item.identifier);
-    const bones = { rightitem: {} };
     const o = offset || {};
     const pos = o.position || [0, 0, 0];
     const rot = o.rotation || [0, 0, 0];
     const sc = o.scale == null ? 1 : o.scale;
+    const ownGeoId = (item.attachable && item.attachable.desc && item.attachable.desc.geometry
+      && (item.attachable.desc.geometry.default || Object.values(item.attachable.desc.geometry)[0]))
+      || (item.geometry && item.geometry.id);
+    const hasOwnModel = !!ownGeoId && ownGeoId !== 'geometry.item_sprite';
+    if (!pos.some((n) => n) && !rot.some((n) => n) && sc === 1) return null;
+
+    const bones = { rightitem: {} };
     if (pos.some((n) => n)) bones.rightitem.position = pos.slice();
     if (rot.some((n) => n)) bones.rightitem.rotation = rot.slice();
-    if (sc !== 1) bones.rightitem.scale = [sc, sc, sc];
-    if (!Object.keys(bones.rightitem).length) return null;   // nothing to write
+
+    let geometryFile = null;
+    if (!hasOwnModel) {
+      /* The size is carried by an embedded geometry, not by the animation: the vanilla item
+       * sprite is a 16x16 plane, so the scaled size is written straight into the cube. The
+       * animation format does support bone scale (104 uses in the vanilla archive, scalar and
+       * vector), but nothing in the vanilla data scales the item bone, so relying on it for the
+       * one bone we care about would be a guess. A geometry cannot be ignored. */
+      const geomId = 'geometry.fppreview.' + short;
+      geometryFile = {
+        path: 'models/fppreview/' + short + '.geo.json',
+        body: {
+          format_version: '1.12.0',
+          'minecraft:geometry': [{
+            description: { identifier: geomId, texture_width: 16, texture_height: 16 },
+            bones: [{
+              name: 'body',
+              pivot: [0, 0, 0],
+              cubes: [{
+                origin: [-8 * sc, -8 * sc, 0],
+                size: [16 * sc, 16 * sc, 0],
+                uv: [0, 0]
+              }]
+            }]
+          }]
+        }
+      };
+    } else if (sc !== 1) {
+      /* an item that already has a real model keeps its geometry, so its size can only come from
+       * the animation; written in the scalar form the vanilla archive also uses */
+      bones.rightitem.scale = sc;
+    }
 
     const anim = { format_version: '1.8.0', animations: {} };
     anim.animations[animName] = { loop: true, bones };
 
     let attachable;
-    if (item.attachable && item.attachable.desc) {
-      attachable = JSON.parse(JSON.stringify(item.attachable));
-      const d = attachable.description;
+    if (hasOwnModel) {
+      /* the pack's own attachable if the pack ships one, otherwise one built around the model the
+       * game already gives this item, so its geometry and texture stay untouched */
+      if (item.attachable && item.attachable.desc) {
+        attachable = JSON.parse(JSON.stringify(item.attachable));
+      } else {
+        /* the game's own texture for this model, from the vanilla attachable baked into the site */
+        const v3 = (window.FPP && FPP.Vanilla3D && FPP.Vanilla3D.for) ? FPP.Vanilla3D.for(item.identifier) : null;
+        const v3a = v3 && v3.attachable;
+        const v3d = v3a && (v3a.description || (v3a['minecraft:attachable'] || {}).description);
+        const v3tex = v3d && v3d.textures && (v3d.textures.default || Object.values(v3d.textures)[0]);
+        const tex = item.texturePath || v3tex || (item.vanilla && item.vanilla.texture) || ('textures/items/' + short);
+        attachable = {
+          format_version: '1.10.0',
+          'minecraft:attachable': {
+            description: {
+              identifier: item.identifier,
+              materials: { default: 'entity_alphatest' },
+              textures: { default: tex },
+              geometry: { default: ownGeoId },
+              animations: {},
+              scripts: { animate: [] },
+              render_controllers: ['controller.render.item_default']
+            }
+          }
+        };
+      }
+      const d = attachable.description
+        || (attachable['minecraft:attachable'] && attachable['minecraft:attachable'].description);
       d.animations = d.animations || {};
       d.animations.fppreview = animName;
       d.scripts = d.scripts || {};
@@ -1128,7 +1190,7 @@
             identifier: item.identifier,
             materials: { default: 'entity_alphatest' },
             textures: { default: tex },
-            geometry: { default: 'geometry.item_sprite' },
+            geometry: { default: geometryFile.body['minecraft:geometry'][0].description.identifier },
             animations: { fppreview: animName },
             scripts: { animate: ['fppreview'] },
             render_controllers: ['controller.render.item_default']
@@ -1140,7 +1202,8 @@
       attachablePath: 'attachables/' + short + '.json',
       attachable,
       animPath: 'animations/' + short + '.fp.animation.json',
-      anim
+      anim,
+      geometryFile
     };
   }
 
@@ -1179,6 +1242,7 @@
       if (!files) continue;
       zip.file(files.attachablePath, JSON.stringify(files.attachable, null, 2));
       zip.file(files.animPath, JSON.stringify(files.anim, null, 2));
+      if (files.geometryFile) zip.file(files.geometryFile.path, JSON.stringify(files.geometryFile.body, null, 2));
     }
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     download((state.pack.name || 'pack').replace(/\.(mcpack|mcaddon|zip)$/i, '') + '.mcpack', blob);
@@ -1195,6 +1259,7 @@
         if (!files) return;
         zip.file(files.attachablePath, JSON.stringify(files.attachable, null, 2));
         zip.file(files.animPath, JSON.stringify(files.anim, null, 2));
+        if (files.geometryFile) zip.file(files.geometryFile.path, JSON.stringify(files.geometryFile.body, null, 2));
       });
     }
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
