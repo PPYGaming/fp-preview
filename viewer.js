@@ -101,7 +101,7 @@
 
     this.attachable = null;
     this.armMesh = null;
-    this.armVisible = true;
+    this.armVisible = false;   // the game draws no bare arm while an item is held
     this.mount = 'hand';
     this.hand = 'right';
     this.userOffset = { position: [0, 0, 0], rotation: [0, 0, 0], scale: 1 };
@@ -443,6 +443,7 @@
        * shows from behind. */
       const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.baseLayer = built;
+      this.size = { w: 16, h: 16, d: 0 };   // one flat quad, no depth
       this.itemBone.add(built.root);
       /* Enchanted glint: vanilla's own glint texture over the same sprite, additive and slightly
        * proud of the surface so it does not z-fight. The engine owns the real blend and scroll;
@@ -523,10 +524,12 @@
         box.getSize(size);
         this.size = { w: size.x, h: size.y, d: size.z };
       } else {
-        this.size = { w: 16, h: 16, d: 1 };
+        /* a flat sprite has no depth: reporting 1 unit made the label claim a box that is not drawn */
+        this.size = { w: 16, h: 16, d: 0 };
       }
     } else {
-      this.size = { w: 16, h: 16, d: 1 };
+      /* the vanilla sprite path: one flat quad, so there is no depth to report */
+      this.size = { w: 16, h: 16, d: this.baseLayer ? 0 : 1 };
     }
 
     /* The game hides the hand while an item is held: the reference screenshot shows no arm at all.
