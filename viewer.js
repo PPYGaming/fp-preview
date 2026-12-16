@@ -227,14 +227,18 @@
    * for the off hand is simply the mirrored first-person hold (the game ships no off-hand hold
    * animation, only the crossbow and map ones). */
   /* Put the hand where this item's own entry says, or back to the solved default. */
-  Viewer.prototype.applyPlacement = function (identifier) {
-    const pl = PLACEMENTS[String(identifier || '').toLowerCase()];
+  /* opts.fromPack: the item comes from the loaded pack, so the pack's own numbers decide the
+   * placement. Our per-item table is never applied on top of a pack that defines its own. */
+  Viewer.prototype.applyPlacement = function (identifier, opts) {
+    const fromPack = !!(opts && opts.fromPack);
+    const pl = fromPack ? null : PLACEMENTS[String(identifier || '').toLowerCase()];
     const base = DEFAULTS;
     this.handBase = {
       position: (pl && pl.position ? pl.position : base.handPosition).slice(),
       rotation: (pl && pl.rotation ? pl.rotation : base.handRotation).slice(),
       scale: pl && pl.scale != null ? pl.scale : (base.handScale == null ? 1 : base.handScale)
     };
+    this.placementFromPack = fromPack;
     this.updateMounts();
     this.applyPose(this.pose);
   };
@@ -406,6 +410,7 @@
 
   Viewer.prototype.clearLayers = function () {
     this.wieldPose = null;   // the off hand's wield pose belongs to the off item, not this one
+    this.wieldDeclared = null;
     this.armHiddenByItem = false;
     if (this.armMesh) this.armMesh.visible = this.armVisible;
     while (this.itemBone.children.length) this.itemBone.remove(this.itemBone.children[0]);
@@ -421,7 +426,7 @@
    *                      larger copy of the vanilla shape, which is how those packs read in game */
   Viewer.prototype.setItem = async function (item, pack) {
     this.clearLayers();
-    if (item) this.applyPlacement(item.identifier);
+    if (item) this.applyPlacement(item.identifier, { fromPack: item.kind === 'attachable' });
     if (!item) return null;
 
     /* A pack that ships its own item art replaces the vanilla sprite; the vanilla art is only the
@@ -508,6 +513,9 @@
         const fp = fpName && FPP.Vanilla3D && FPP.Vanilla3D.animations
           ? FPP.Vanilla3D.animations[fpName] : null;
         this.wieldPose = fp || null;      // applied with every pose update, see applyPose
+        /* what the pack itself names, whether or not we could read its values: the placement chip
+         * has to say which of the two it is instead of calling an unread animation missing */
+        this.wieldDeclared = fpName || null;
         this.wieldAnimation = fp ? fpName : null;
       } else if (texture && texture.image && texture.image.width > 2 && !item.vanilla && FPP.Vanilla) {
         const mat = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide });
