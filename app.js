@@ -748,11 +748,11 @@
   function buildOffsetSliders() {
     offsetCtl.position = axisSliders($('#sliders-position'), {
       min: -32, max: 32, step: 0.5, values: state.offset.position, decimals: 1,
-      onChange: (v) => { state.offset.position = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); writeUrlState(); }
+      onChange: (v) => { state.offset.position = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); recordPlacement(); writeUrlState(); }
     });
     offsetCtl.rotation = axisSliders($('#sliders-rotation'), {
       min: -180, max: 180, step: 1, values: state.offset.rotation, decimals: 0,
-      onChange: (v) => { state.offset.rotation = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); writeUrlState(); }
+      onChange: (v) => { state.offset.rotation = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); recordPlacement(); writeUrlState(); }
     });
     // push forward / pull back: its own control, straight onto the item's z offset
     offsetCtl.push = makeSlider($('#sliders-push'), {
@@ -765,7 +765,7 @@
     });
     offsetCtl.scale = makeSlider($('#sliders-scale'), {
       label: '×', min: 0.05, max: 3, step: 0.01, value: 1, decimals: 2,
-      onInput: (v) => { state.offset.scale = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); writeUrlState(); }
+      onInput: (v) => { state.offset.scale = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); recordPlacement(); writeUrlState(); }
     });
   }
 
@@ -1038,19 +1038,29 @@
 
   function renderMods() {
     const box = $('#mod-list');
-    $('#mod-count').textContent = String(state.modified.size);
+    const placementCount = state.placements ? state.placements.size : 0;
+    $('#mod-count').textContent = String(state.modified.size + placementCount);
     /* Nothing to download until a change is queued: a disabled button is clearer than a toast
      * that says "Nothing changed yet" after the click. */
     const dlJson = $('#btn-dl-json');
     if (dlJson) {
-      dlJson.disabled = !state.modified.size;
-      dlJson.title = state.modified.size ? 'Download the files you changed as a zip'
+      const anyChange = state.modified.size + (state.placements ? state.placements.size : 0);
+      dlJson.disabled = !anyChange;
+      dlJson.title = anyChange ? 'Download the files you changed as a zip'
         : 'Nothing to download yet: apply a change in the Code tab first';
     }
     box.innerHTML = '';
-    if (!state.modified.size) {
-      box.innerHTML = '<div class="hint">Nothing changed yet. Edits you Apply in the Code tab show up here.</div>';
+    if (!state.modified.size && !(state.placements && state.placements.size)) {
+      box.innerHTML = '<div class="hint">Nothing changed yet. Item placements you move and edits you Apply in the Code tab show up here.</div>';
       return;
+    }
+    if (state.placements) {
+      state.placements.forEach((rec, id) => {
+        const row = document.createElement('div');
+        row.className = 'mod';
+        row.textContent = 'placement  ·  ' + id + '  →  attachables/' + String(rec.item.identifier).split(':').pop() + '.json + animation';
+        box.appendChild(row);
+      });
     }
     state.modified.forEach((obj, path) => {
       const row = document.createElement('div');
@@ -1065,6 +1075,75 @@
   }
 
   // ------------------------------------------------------------------ export
+  /* ---- writing a placement back into a pack --------------------------------
+   * A resource pack cannot set an item's first-person transform directly: the engine owns that.
+   * What a pack CAN do - and what vanilla itself does for the bow and the trident - is ship an
+   * attachable for the item whose scripts.animate runs an animation that moves the rightitem
+   * bone. So an edited placement is written as exactly that pair:
+   *   attachables/<item>.json          names geometry.item_sprite, the item texture, and the anim
+   *   animations/<item>.fp.animation.json  carries position / rotation / scale on rightitem
+   * A pack that already ships an attachable for the item has our animation merged into it.
+   */
+  function recordPlacement() {
+    if (!state.item) return;
+    if (!state.placements) state.placements = new Map();
+    state.placements.set(state.item.id, { item: state.item, offset: JSON.parse(JSON.stringify(state.offset)) });
+    const box = $('#mod-list');
+    if (box) renderMods();
+  }
+
+  const placementAnimName = (identifier) => 'animation.fppreview.' + String(identifier).split(':').pop();
+
+  function placementFiles(item, offset) {
+    const short = String(item.identifier).split(':').pop();
+    const animName = placementAnimName(item.identifier);
+    const bones = { rightitem: {} };
+    const o = offset || {};
+    const pos = o.position || [0, 0, 0];
+    const rot = o.rotation || [0, 0, 0];
+    const sc = o.scale == null ? 1 : o.scale;
+    if (pos.some((n) => n)) bones.rightitem.position = pos.slice();
+    if (rot.some((n) => n)) bones.rightitem.rotation = rot.slice();
+    if (sc !== 1) bones.rightitem.scale = [sc, sc, sc];
+    if (!Object.keys(bones.rightitem).length) return null;   // nothing to write
+
+    const anim = { format_version: '1.8.0', animations: {} };
+    anim.animations[animName] = { loop: true, bones };
+
+    let attachable;
+    if (item.attachable && item.attachable.desc) {
+      attachable = JSON.parse(JSON.stringify(item.attachable));
+      const d = attachable.description;
+      d.animations = d.animations || {};
+      d.animations.fppreview = animName;
+      d.scripts = d.scripts || {};
+      d.scripts.animate = d.scripts.animate || [];
+      if (d.scripts.animate.indexOf('fppreview') < 0) d.scripts.animate.push('fppreview');
+    } else {
+      const tex = item.texturePath || (item.vanilla && item.vanilla.texture) || ('textures/items/' + short);
+      attachable = {
+        format_version: '1.10.0',
+        'minecraft:attachable': {
+          description: {
+            identifier: item.identifier,
+            materials: { default: 'entity_alphatest' },
+            textures: { default: tex },
+            geometry: { default: 'geometry.item_sprite' },
+            animations: { fppreview: animName },
+            scripts: { animate: ['fppreview'] },
+            render_controllers: ['controller.render.item_default']
+          }
+        }
+      };
+    }
+    return {
+      attachablePath: 'attachables/' + short + '.json',
+      attachable,
+      animPath: 'animations/' + short + '.fp.animation.json',
+      anim
+    };
+  }
+
   async function downloadPack() {
     if (!state.pack) return;
     const zip = new JSZip();
@@ -1077,15 +1156,47 @@
         if (bytes && bytes.length) zip.file(f.path, bytes);
       }
     }
+    /* a pack built from placements alone still needs a manifest to load in Minecraft */
+    const hasManifest = entries.some((f) => f.path === 'manifest.json');
+    if (!hasManifest && state.placements && state.placements.size) {
+      const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = (Math.random() * 16) | 0;
+        return (c === 'x' ? r : ((r & 0x3) | 0x8)).toString(16);
+      });
+      zip.file('manifest.json', JSON.stringify({
+        format_version: 2,
+        header: {
+          name: 'First-Person Placement',
+          description: 'Built in the First-Person Pack Previewer',
+          uuid: uuid(), version: [1, 0, 0], min_engine_version: [1, 20, 0]
+        },
+        modules: [{ type: 'resources', uuid: uuid(), version: [1, 0, 0] }]
+      }, null, 2));
+    }
+    /* the placements edited in the tool, written where Minecraft reads them */
+    for (const rec of state.placements.values()) {
+      const files = placementFiles(rec.item, rec.offset);
+      if (!files) continue;
+      zip.file(files.attachablePath, JSON.stringify(files.attachable, null, 2));
+      zip.file(files.animPath, JSON.stringify(files.anim, null, 2));
+    }
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     download((state.pack.name || 'pack').replace(/\.(mcpack|mcaddon|zip)$/i, '') + '.mcpack', blob);
     toast('Pack downloaded');
   }
 
   async function downloadChangedJson() {
-    if (!state.modified.size) { toast('Nothing changed yet'); return; }
+    if (!state.modified.size && !(state.placements && state.placements.size)) { toast('Nothing changed yet'); return; }
     const zip = new JSZip();
     state.modified.forEach((obj, path) => zip.file(path, JSON.stringify(obj, null, 2)));
+    if (state.placements) {
+      state.placements.forEach((rec) => {
+        const files = placementFiles(rec.item, rec.offset);
+        if (!files) return;
+        zip.file(files.attachablePath, JSON.stringify(files.attachable, null, 2));
+        zip.file(files.animPath, JSON.stringify(files.anim, null, 2));
+      });
+    }
     const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
     download('changed-json.zip', blob);
   }
