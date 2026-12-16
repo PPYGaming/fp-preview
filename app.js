@@ -338,6 +338,29 @@
     });
   }
 
+  /* Where each item's base placement comes from. Only the items we actually measured against one
+   * of his frames are called calibrated; the rest were fitted to a shared envelope taken from the
+   * sword frame, so they are approximate and the UI says so. */
+  const PLACEMENT_SOURCE = {
+    'minecraft:iron_sword': 'calibrated',
+    'minecraft:netherite_sword': 'calibrated',
+    'minecraft:trident': 'calibrated'
+  };
+
+  function placementTrust(item) {
+    const src = PLACEMENT_SOURCE[String(item.identifier).toLowerCase()];
+    return src === 'calibrated'
+      ? 'placement: calibrated (your screenshot)'
+      : 'placement: approximate';
+  }
+
+  /* What is actually drawn: a zero-depth item is a flat quad, not a box. */
+  function sizeLabel(s) {
+    if (!s) return '';
+    if (!s.d) return 'flat sprite ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' units';
+    return 'model ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' × ' + fmt(s.d, 1) + ' units';
+  }
+
   async function selectItem(item) {
     snapshotItemState();
     state.item = item;
@@ -357,7 +380,9 @@
 
     await viewer.setItem(item, state.pack);
     const size = viewer.getSize();
-    $('#vp-size').textContent = 'model ' + fmt(size.w, 1) + ' × ' + fmt(size.h, 1) + ' × ' + fmt(size.d, 1) + ' units';
+    $('#vp-size').textContent = sizeLabel(size);
+    const trust = $('#vp-trust');
+    if (trust) trust.textContent = placementTrust(item);
 
     buildAnimList(item);
     renderItemList();
@@ -401,7 +426,9 @@
     if (texMap[tk]) { item.texturePath = state.pack.resolvePath(texMap[tk]); item._texKey = tk; }
     await viewer.setItem(item, state.pack);
     const s = viewer.getSize();
-    $('#vp-size').textContent = 'model ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' × ' + fmt(s.d, 1) + ' units';
+    $('#vp-size').textContent = sizeLabel(s);
+    const trust2 = $('#vp-trust');
+    if (trust2) trust2.textContent = placementTrust(item);
     const cubes = item.geometry && item.geometry.def && item.geometry.def.bones
       ? item.geometry.def.bones.reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
     const missingTex = !item.texturePath;
