@@ -350,8 +350,8 @@
   function placementTrust(item) {
     if (item && item.kind === 'attachable') {
       const v = (typeof viewer !== 'undefined' && viewer) ? viewer : null;
-      if (v && v.wieldPose) return 'placement: from this pack';
-      if (v && v.wieldDeclared) return 'placement: this pack names an animation we cannot read';
+      if (v && v.wieldFromPack) return 'placement: from this pack';
+      if (v && v.wieldDeclared) return 'placement: this pack defines it, not read here';
       return 'placement: not defined in this pack';
     }
     const src = PLACEMENT_SOURCE[String(item && item.identifier).toLowerCase()];
