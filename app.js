@@ -338,6 +338,35 @@
     });
   }
 
+  /* Where each item's base placement comes from. A pack item's placement belongs to the pack:
+   * if the pack ships numbers the preview uses them as they are, and if it ships none the preview
+   * says so instead of inventing a base. Only the vanilla items we measured are called measured. */
+  const PLACEMENT_SOURCE = {
+    'minecraft:iron_sword': 'calibrated',
+    'minecraft:netherite_sword': 'calibrated',
+    'minecraft:trident': 'calibrated'
+  };
+
+  function placementTrust(item) {
+    if (item && item.kind === 'attachable') {
+      const v = (typeof viewer !== 'undefined' && viewer) ? viewer : null;
+      if (v && v.wieldPose) return 'placement: from this pack';
+      if (v && v.wieldDeclared) return 'placement: this pack names an animation we cannot read';
+      return 'placement: not defined in this pack';
+    }
+    const src = PLACEMENT_SOURCE[String(item && item.identifier).toLowerCase()];
+    return src === 'calibrated'
+      ? 'preview placement: measured from your screenshot'
+      : 'preview placement: approximate, not measured';
+  }
+
+  /* What is actually drawn: a zero-depth item is a flat quad, not a box. */
+  function sizeLabel(s) {
+    if (!s) return '';
+    if (!s.d) return 'flat sprite ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' units';
+    return 'model ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' × ' + fmt(s.d, 1) + ' units';
+  }
+
   async function selectItem(item) {
     snapshotItemState();
     state.item = item;
@@ -357,7 +386,9 @@
 
     await viewer.setItem(item, state.pack);
     const size = viewer.getSize();
-    $('#vp-size').textContent = 'model ' + fmt(size.w, 1) + ' × ' + fmt(size.h, 1) + ' × ' + fmt(size.d, 1) + ' units';
+    $('#vp-size').textContent = sizeLabel(size);
+    const trustChip = $('#vp-trust');
+    if (trustChip) trustChip.textContent = placementTrust(item);
 
     buildAnimList(item);
     renderItemList();
@@ -401,7 +432,9 @@
     if (texMap[tk]) { item.texturePath = state.pack.resolvePath(texMap[tk]); item._texKey = tk; }
     await viewer.setItem(item, state.pack);
     const s = viewer.getSize();
-    $('#vp-size').textContent = 'model ' + fmt(s.w, 1) + ' × ' + fmt(s.h, 1) + ' × ' + fmt(s.d, 1) + ' units';
+    $('#vp-size').textContent = sizeLabel(s);
+    const trustChip2 = $('#vp-trust');
+    if (trustChip2) trustChip2.textContent = placementTrust(item);
     const cubes = item.geometry && item.geometry.def && item.geometry.def.bones
       ? item.geometry.def.bones.reduce((n, b) => n + ((b.cubes || []).length), 0) : 0;
     const missingTex = !item.texturePath;
@@ -1585,7 +1618,59 @@
     return true;
   }
 
+  /* ---- one-item test pack from the URL -------------------------------------
+   * #testpack=minecraft:iron_sword&x=8&y=0&z=0&rx=20&ry=0&rz=0&s=1.3 builds and downloads
+   * <item>-test.mcpack from those numbers, with no clicking.
+   */
+  async function maybeBuildTestPack(bootHash) {
+    const raw = String(bootHash != null ? bootHash : (location.hash || '')).replace(/^#/, '');
+    if (!raw) return false;
+    const q = {};
+    raw.split('&').forEach((kv) => { const i = kv.indexOf('='); if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); });
+    if (!q.testpack) return false;
+    const item = state.items.find((x) => String(x.identifier).toLowerCase() === String(q.testpack).toLowerCase());
+    if (!item) return false;
+    await selectItem(item);
+    const num = (v, d) => (v !== undefined && v !== '' && isFinite(Number(v)) ? Number(v) : d);
+    const offset = {
+      position: [num(q.x, 0), num(q.y, 0), num(q.z, 0)],
+      rotation: [num(q.rx, 0), num(q.ry, 0), num(q.rz, 0)],
+      scale: num(q.s, 1)
+    };
+    state.offset = offset;
+    viewer.setUserOffset(offset);
+    syncOffsetSliders();
+    recordPlacement();
+    const files = placementFiles(item, offset);
+    if (!files) { toast('Those numbers change nothing, so there is no pack to build'); return false; }
+    const zip = new JSZip();
+    const short = String(item.identifier).split(':').pop();
+    const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : ((r & 0x3) | 0x8)).toString(16);
+    });
+    zip.file('manifest.json', JSON.stringify({
+      format_version: 2,
+      header: {
+        name: 'FP TEST - ' + short,
+        description: 'One item test: offset ' + offset.position.join(',') +
+          ' rotation ' + offset.rotation.join(',') + ' scale ' + offset.scale,
+        uuid: uuid(), version: [1, 0, 0], min_engine_version: [1, 20, 0]
+      },
+      modules: [{ type: 'resources', uuid: uuid(), version: [1, 0, 0] }]
+    }, null, 2));
+    zip.file(files.attachablePath, JSON.stringify(files.attachable, null, 2));
+    zip.file(files.animPath, JSON.stringify(files.anim, null, 2));
+    if (files.geometryFile) zip.file(files.geometryFile.path, JSON.stringify(files.geometryFile.body, null, 2));
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    download(short + '-test.mcpack', blob);
+    toast('Test pack downloaded: ' + short + '-test.mcpack');
+    return true;
+  }
+
   async function boot() {
+    /* the hash has to be read before the first selectItem writes the editor state into it */
+    const bootHash = String(location.hash || '');
     initViewer();
     buildOffsetSliders();
     buildCalibrationSliders();
@@ -1594,7 +1679,7 @@
     viewer.setUserOffset(state.offset);
     renderHotbar();
     await loadVanillaOnly();
-    await restoreUrlState();
+    if (!(await maybeBuildTestPack(bootHash))) await restoreUrlState();
     requestAnimationFrame(frame);
     // expose a tiny test hook for automated checks
     window.FPP_APP = { state: state, viewer: viewer, selectItem: selectItem, loadPack: loadPack };
