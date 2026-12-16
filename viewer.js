@@ -432,7 +432,8 @@
     }
     const packTexUsable = !!(packTex && packTex.image && packTex.image.width > 2);
 
-    const hasCubes = !!(item.geometry && (item.geometry.def.bones || []).reduce((n, b) => n + ((b.cubes || []).length), 0));
+    const hasCubes = !!(item.geometry && (item.geometry.def.bones || []).reduce(
+      (n, b) => n + ((b.cubes || []).length) + ((b.texture_meshes || []).length), 0));
     if (item.vanilla && FPP.Vanilla && !hasCubes) {
       const tex = packTexUsable ? packTex : FPP.Vanilla.textureFor(item.vanilla.png);
       const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
@@ -467,7 +468,8 @@
 
     if (item.geometry) {
       const desc = (item.geometry.def && item.geometry.def.description) || {};
-      const cubes = (item.geometry.def.bones || []).reduce((n, b) => n + ((b.cubes || []).length), 0);
+      const cubes = (item.geometry.def.bones || []).reduce(
+        (n, b) => n + ((b.cubes || []).length) + ((b.texture_meshes || []).length), 0);
       const matName = (item.attachable && item.attachable.desc.materials
         ? (item.attachable.desc.materials.default || Object.values(item.attachable.desc.materials)[0])
         : 'entity_alphatest') || 'entity_alphatest';
@@ -654,12 +656,25 @@
     }
   };
 
+  /* The preview renders at the reference frame's aspect and is letterboxed inside whatever space
+   * the layout gives it. The per-item placements are solved in fractions of that frame, so a
+   * canvas of a different shape would move and resize every item: on a portrait phone the shovel
+   * came out small and high. Fixed aspect makes the fractions mean the same thing everywhere. */
+  const REF_ASPECT = 2392 / 1080;
   Viewer.prototype.resize = function () {
     const el = this.container;
-    const w = el.clientWidth || 1, h = el.clientHeight || 1;
-    this.renderer.setSize(w, h, false);
-    this.camera.aspect = w / h;
+    const cw = el.clientWidth || 1, ch = el.clientHeight || 1;
+    let w = cw, h = cw / REF_ASPECT;
+    if (h > ch) { h = ch; w = ch * REF_ASPECT; }
+    this.renderer.setSize(Math.round(w), Math.round(h), false);
+    this.camera.aspect = REF_ASPECT;
     this.camera.updateProjectionMatrix();
+    const c = this.renderer.domElement;
+    c.style.position = 'absolute';
+    c.style.left = '50%';
+    c.style.top = '50%';
+    c.style.transform = 'translate(-50%, -50%)';
+    c.style.display = 'block';
   };
 
   Viewer.prototype._loop = function () {
