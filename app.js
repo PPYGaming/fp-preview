@@ -1058,7 +1058,9 @@
       state.placements.forEach((rec, id) => {
         const row = document.createElement('div');
         row.className = 'mod';
-        row.textContent = 'placement  ·  ' + id + '  →  attachables/' + String(rec.item.identifier).split(':').pop() + '.json + animation';
+        const where = (rec.item.attachable && rec.item.attachable.path)
+          || ('attachables/' + String(rec.item.identifier).split(':').pop() + '.json');
+        row.textContent = 'placement  ·  ' + id + '  →  ' + where + ' + animation';
         box.appendChild(row);
       });
     }
@@ -1151,12 +1153,15 @@
       /* the pack's own attachable if the pack ships one, otherwise one built around the model the
        * game already gives this item, so its geometry and texture stay untouched */
       if (item.attachable && item.attachable.desc) {
-        /* the pack reader keeps the attachable's description under .desc; write the file back
-           in the standard shape so d (below) resolves and the pack still loads in the game */
-        attachable = {
-          format_version: '1.10.0',
-          'minecraft:attachable': { description: JSON.parse(JSON.stringify(item.attachable.desc)) }
-        };
+        /* the pack reader keeps the attachable's description under .desc, so the file has to be
+           rebuilt in the standard shape before d (below) can resolve. Copy the pack's own file
+           and merge into its description: the placement lands in the attachable the pack already
+           ships, instead of adding a second one for the same item */
+        attachable = JSON.parse(JSON.stringify(item.attachable.json || {}));
+        if (!attachable['minecraft:attachable']) attachable['minecraft:attachable'] = {};
+        if (!attachable['minecraft:attachable'].description) {
+          attachable['minecraft:attachable'].description = JSON.parse(JSON.stringify(item.attachable.desc));
+        }
       } else {
         /* the game's own texture for this model, from the vanilla attachable baked into the site */
         const v3 = (window.FPP && FPP.Vanilla3D && FPP.Vanilla3D.for) ? FPP.Vanilla3D.for(item.identifier) : null;
@@ -1204,7 +1209,7 @@
       };
     }
     return {
-      attachablePath: 'attachables/' + short + '.json',
+      attachablePath: (item.attachable && item.attachable.path) || ('attachables/' + short + '.json'),
       attachable,
       animPath: 'animations/' + short + '.fp.animation.json',
       anim,
