@@ -24,7 +24,7 @@
     originals: new Map(), // path -> original text
     editing: null,
     itemStates: new Map(),
-    ref: { url: 'assets/reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
+    ref: { url: 'reference-fp.jpg', aspect: 2392 / 1080, on: true, opacity: 1 }
   };
 
   let viewer = null;
@@ -180,7 +180,16 @@
       toast('Loaded ' + file.name);
     } catch (e) {
       console.error(e);
-      toast('Could not read that pack: ' + e.message);
+      /* A damaged or empty file used to surface the zip library's own wording, which reads like
+       * a stack trace. Say what the person can act on instead. */
+      const msg = String((e && e.message) || '');
+      if (!file.size) {
+        toast('"' + file.name + '" is empty. Choose the .mcpack you want to preview.');
+      } else if (/end of central directory|corrupted zip|end of data|zip file/i.test(msg)) {
+        toast('"' + file.name + '" is not a readable pack. The file looks damaged or is not a zip, so try downloading the .mcpack again.');
+      } else {
+        toast('Could not read "' + file.name + '": ' + msg);
+      }
     }
   }
 
@@ -1195,7 +1204,10 @@
     $('#btn-copy-json').addEventListener('click', () => copyText(animationSnippet(), 'Animation snippet copied'));
     $('#btn-hand-load').addEventListener('click', loadHandFromPack);
     $('#btn-hand-reset').addEventListener('click', () => {
-      viewer.setHandBase(FPP.Viewer.DEFAULTS.handPosition, FPP.Viewer.DEFAULTS.handRotation, 1);
+      /* The default hand scale is 1.146, not 1: passing 1 shrank every held item when the hand
+       * was reset. Use the recorded default. */
+      viewer.setHandBase(FPP.Viewer.DEFAULTS.handPosition, FPP.Viewer.DEFAULTS.handRotation,
+        FPP.Viewer.DEFAULTS.handScale == null ? 1 : FPP.Viewer.DEFAULTS.handScale);
       syncHandSliders();
       saveCalibration();
       setHandSource('Hand reset to the calibrated default.');
@@ -1252,14 +1264,14 @@
     // reference
     $('#btn-ref').addEventListener('click', () => {
       state.ref.on = !state.ref.on;
-      if (state.ref.on && !state.ref.url) state.ref.url = 'assets/reference-fp.jpg';
+      if (state.ref.on && !state.ref.url) state.ref.url = 'reference-fp.jpg';
       applyRefOverlay();
       toast(state.ref.on ? 'Reference background on' : 'Reference background off');
     });
     $('#btn-ref-set').addEventListener('click', () => { $('#ref-sheet').hidden = !$('#ref-sheet').hidden; });
     $('#ref-on').addEventListener('change', (e) => {
       state.ref.on = e.target.checked;
-      if (state.ref.on && !state.ref.url) state.ref.url = 'assets/reference-fp.jpg';
+      if (state.ref.on && !state.ref.url) state.ref.url = 'reference-fp.jpg';
       applyRefOverlay();
     });
     $('#ref-close').addEventListener('click', () => { $('#ref-sheet').hidden = true; });
