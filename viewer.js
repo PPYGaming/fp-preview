@@ -437,8 +437,11 @@
     if (item.vanilla && FPP.Vanilla && !hasCubes) {
       const tex = packTexUsable ? packTex : FPP.Vanilla.textureFor(item.vanilla.png);
       const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide });
-      // the game holds the sprite mirrored: blade rises to the left, hilt down at the hand
-      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(1, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
+      /* A single flat quad, not a one-unit-thick box: with thickness the builder emits a north and
+       * a south face, both carrying the same artwork, and the two copies read as a doubled, shaky
+       * item. Vanilla draws these as one plane, and the material is double sided, so the art still
+       * shows from behind. */
+      const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16, true), { material: mat, textureWidth: 16, textureHeight: 16 });
       this.baseLayer = built;
       this.itemBone.add(built.root);
       /* Enchanted glint: vanilla's own glint texture over the same sprite, additive and slightly
