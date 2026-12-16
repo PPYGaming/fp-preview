@@ -293,12 +293,18 @@
     const bar = $('#hotbar');
     if (!bar || !FPP.Vanilla) return;
     bar.innerHTML = '';
-    FPP.Vanilla.items.forEach((v, i) => {
+    /* The hotbar follows the same order as the item list, so the slots are not shuffled
+     * relative to the list the person is clicking. */
+    const listed = (state.items || []).filter((x) => x.kind === 'vanilla');
+    const entries = listed.length
+      ? listed.map((x) => ({ identifier: x.identifier, label: x.label, vanilla: x.vanilla }))
+      : FPP.Vanilla.items.map((v) => ({ identifier: v.identifier, label: v.label, vanilla: v }));
+    entries.forEach((v, i) => {
       const slot = document.createElement('div');
       slot.className = 'slot';
       slot.dataset.id = v.identifier;
       slot.title = v.label;
-      slot.style.backgroundImage = 'url(' + FPP.Vanilla.textureUrl(v) + ')';
+      slot.style.backgroundImage = 'url(' + FPP.Vanilla.textureUrl(v.vanilla || v) + ')';
       const num = document.createElement('span');
       num.textContent = String(i + 1);
       slot.appendChild(num);
@@ -355,6 +361,7 @@
 
     buildAnimList(item);
     renderItemList();
+    renderHotbar();
     renderCodeForItem();
     viewer.setUserOffset(state.offset);
     renderVariants(item);
@@ -362,6 +369,7 @@
     updateReadout();
     updateSnippet();
     applyPoseNow();
+    writeUrlState();
   }
 
   function renderVariants(item) {
@@ -740,11 +748,11 @@
   function buildOffsetSliders() {
     offsetCtl.position = axisSliders($('#sliders-position'), {
       min: -32, max: 32, step: 0.5, values: state.offset.position, decimals: 1,
-      onChange: (v) => { state.offset.position = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
+      onChange: (v) => { state.offset.position = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); writeUrlState(); }
     });
     offsetCtl.rotation = axisSliders($('#sliders-rotation'), {
       min: -180, max: 180, step: 1, values: state.offset.rotation, decimals: 0,
-      onChange: (v) => { state.offset.rotation = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
+      onChange: (v) => { state.offset.rotation = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); writeUrlState(); }
     });
     // push forward / pull back: its own control, straight onto the item's z offset
     offsetCtl.push = makeSlider($('#sliders-push'), {
@@ -757,7 +765,7 @@
     });
     offsetCtl.scale = makeSlider($('#sliders-scale'), {
       label: '×', min: 0.05, max: 3, step: 0.01, value: 1, decimals: 2,
-      onInput: (v) => { state.offset.scale = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); }
+      onInput: (v) => { state.offset.scale = v; viewer.setUserOffset(state.offset); updateReadout(); updateSnippet(); writeUrlState(); }
     });
   }
 
@@ -1031,6 +1039,14 @@
   function renderMods() {
     const box = $('#mod-list');
     $('#mod-count').textContent = String(state.modified.size);
+    /* Nothing to download until a change is queued: a disabled button is clearer than a toast
+     * that says "Nothing changed yet" after the click. */
+    const dlJson = $('#btn-dl-json');
+    if (dlJson) {
+      dlJson.disabled = !state.modified.size;
+      dlJson.title = state.modified.size ? 'Download the files you changed as a zip'
+        : 'Nothing to download yet: apply a change in the Code tab first';
+    }
     box.innerHTML = '';
     if (!state.modified.size) {
       box.innerHTML = '<div class="hint">Nothing changed yet. Edits you Apply in the Code tab show up here.</div>';
@@ -1144,16 +1160,18 @@
       viewer.setHand(state.hand);
       updateReadout();
       updateSnippet();
+      writeUrlState();
     }));
     $$('#seg-mount button').forEach((b) => b.addEventListener('click', () => {
       $$('#seg-mount button').forEach((x) => x.classList.remove('active'));
       b.classList.add('active');
       state.mount = b.dataset.mount;
       viewer.setMount(state.mount);
+      writeUrlState();
     }));
     $('#arm-visible').addEventListener('change', (e) => viewer.setArmVisible(e.target.checked));
     $('#glint-visible').addEventListener('change', (e) => viewer.setGlintVisible(e.target.checked));
-    $('#off-select').addEventListener('change', (e) => setOffHand(e.target.value));
+    $('#off-select').addEventListener('change', (e) => { setOffHand(e.target.value); writeUrlState(); });
     $('#geo-variant').addEventListener('change', () => applyVariant());
     $('#tex-variant').addEventListener('change', () => applyVariant());
 
@@ -1316,6 +1334,71 @@
   }
 
   // ------------------------------------------------------------------ boot
+  /* ---- URL state -----------------------------------------------------------
+   * The hash carries what the editor is showing, so a link reopens the same item
+   * with the same offsets, hand side, mount and off-hand. Written with
+   * replaceState so it never piles up history entries.
+   *   #item=minecraft:netherite_sword&o=9,0,0&r=0,0,0&s=1&hand=right&mount=hand&off=minecraft:bow
+   */
+  const urlEnc = (v) => String(v).replace(/&/g, '%26').replace(/=/g, '%3D').replace(/\s/g, '%20');
+
+  function writeUrlState() {
+    if (!state.item) return;
+    const o = state.offset || {};
+    const parts = [
+      'item=' + urlEnc(state.item.identifier),
+      'o=' + (o.position || [0, 0, 0]).join(','),
+      'r=' + (o.rotation || [0, 0, 0]).join(','),
+      's=' + (o.scale == null ? 1 : o.scale),
+      'hand=' + state.hand,
+      'mount=' + state.mount
+    ];
+    const off = $('#off-select');
+    if (off && off.value) parts.push('off=' + urlEnc(off.value));
+    try { history.replaceState(null, '', '#' + parts.join('&')); } catch (e) { /* file:// blocks this */ }
+  }
+
+  function readUrlHash() {
+    const h = String(location.hash || '').replace(/^#/, '');
+    if (!h) return null;
+    const q = {};
+    h.split('&').forEach((kv) => {
+      const i = kv.indexOf('=');
+      if (i > 0) q[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1));
+    });
+    return q;
+  }
+
+  async function restoreUrlState() {
+    const q = readUrlHash();
+    if (!q || !q.item) return false;
+    const item = state.items.find((x) => String(x.identifier).toLowerCase() === String(q.item).toLowerCase());
+    if (!item) return false;
+    await selectItem(item);
+    const vec = (str, fallback) => {
+      const n = String(str || '').split(',').map(Number);
+      return fallback.map((d, i) => (isFinite(n[i]) ? n[i] : d));
+    };
+    state.offset = {
+      position: vec(q.o, [0, 0, 0]),
+      rotation: vec(q.r, [0, 0, 0]),
+      scale: isFinite(Number(q.s)) && q.s !== '' ? Number(q.s) : 1
+    };
+    if (q.hand === 'left' || q.hand === 'right') state.hand = q.hand;
+    if (q.mount === 'hand' || q.mount === 'free') state.mount = q.mount;
+    viewer.setHand(state.hand);
+    viewer.setMount(state.mount);
+    viewer.setUserOffset(state.offset);
+    syncOffsetSliders();
+    $$('#seg-hand button').forEach((x) => x.classList.toggle('active', x.dataset.hand === state.hand));
+    $$('#seg-mount button').forEach((x) => x.classList.toggle('active', x.dataset.mount === state.mount));
+    if (q.off) {
+      const sel = $('#off-select');
+      if (sel) { sel.value = q.off; await setOffHand(q.off); }
+    }
+    return true;
+  }
+
   async function boot() {
     initViewer();
     buildOffsetSliders();
@@ -1325,6 +1408,7 @@
     viewer.setUserOffset(state.offset);
     renderHotbar();
     await loadVanillaOnly();
+    await restoreUrlState();
     requestAnimationFrame(frame);
     // expose a tiny test hook for automated checks
     window.FPP_APP = { state: state, viewer: viewer, selectItem: selectItem, loadPack: loadPack };
