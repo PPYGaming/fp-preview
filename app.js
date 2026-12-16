@@ -350,8 +350,8 @@
   function placementTrust(item) {
     const src = PLACEMENT_SOURCE[String(item.identifier).toLowerCase()];
     return src === 'calibrated'
-      ? 'placement: calibrated (your screenshot)'
-      : 'placement: approximate';
+      ? 'preview placement: measured from your screenshot'
+      : 'preview placement: approximate, not measured';
   }
 
   /* What is actually drawn: a zero-depth item is a flat quad, not a box. */
@@ -1561,8 +1561,8 @@
     try { history.replaceState(null, '', '#' + parts.join('&')); } catch (e) { /* file:// blocks this */ }
   }
 
-  function readUrlHash() {
-    const h = String(location.hash || '').replace(/^#/, '');
+  function readUrlHash(raw) {
+    const h = String(raw != null ? raw : (location.hash || '')).replace(/^#/, '');
     if (!h) return null;
     const q = {};
     h.split('&').forEach((kv) => {
@@ -1572,8 +1572,8 @@
     return q;
   }
 
-  async function restoreUrlState() {
-    const q = readUrlHash();
+  async function restoreUrlState(bootHash) {
+    const q = readUrlHash(bootHash);
     if (!q || !q.item) return false;
     const item = state.items.find((x) => String(x.identifier).toLowerCase() === String(q.item).toLowerCase());
     if (!item) return false;
@@ -1602,7 +1602,57 @@
     return true;
   }
 
+  /* ---- one-item test pack from the URL -------------------------------------
+   * Build a pack for a single item from numbers given in the hash, with no clicking:
+   *   #testpack=minecraft:iron_sword&x=8&y=0&z=0&rx=20&ry=0&rz=0&s=1.3
+   * The page opens, applies those numbers, and downloads <item>-test.mcpack.
+   */
+  async function maybeBuildTestPack(bootHash) {
+    const q = readUrlHash(bootHash);
+    if (!q || !q.testpack) return false;
+    const item = state.items.find((x) => String(x.identifier).toLowerCase() === String(q.testpack).toLowerCase());
+    if (!item) return false;
+    await selectItem(item);
+    const num = (v, d) => (v !== undefined && v !== '' && isFinite(Number(v)) ? Number(v) : d);
+    const offset = {
+      position: [num(q.x, 0), num(q.y, 0), num(q.z, 0)],
+      rotation: [num(q.rx, 0), num(q.ry, 0), num(q.rz, 0)],
+      scale: num(q.s, 1)
+    };
+    state.offset = offset;
+    viewer.setUserOffset(offset);
+    syncOffsetSliders();
+    recordPlacement();
+    const files = placementFiles(item, offset);
+    if (!files) { toast('Those numbers change nothing, so there is no pack to build'); return false; }
+    const zip = new JSZip();
+    const short = String(item.identifier).split(':').pop();
+    const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      return (c === 'x' ? r : ((r & 0x3) | 0x8)).toString(16);
+    });
+    zip.file('manifest.json', JSON.stringify({
+      format_version: 2,
+      header: {
+        name: 'FP TEST - ' + short,
+        description: 'One item test: offset ' + offset.position.join(',') +
+          ' rotation ' + offset.rotation.join(',') + ' scale ' + offset.scale,
+        uuid: uuid(), version: [1, 0, 0], min_engine_version: [1, 20, 0]
+      },
+      modules: [{ type: 'resources', uuid: uuid(), version: [1, 0, 0] }]
+    }, null, 2));
+    zip.file(files.attachablePath, JSON.stringify(files.attachable, null, 2));
+    zip.file(files.animPath, JSON.stringify(files.anim, null, 2));
+    if (files.geometryFile) zip.file(files.geometryFile.path, JSON.stringify(files.geometryFile.body, null, 2));
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    download(short + '-test.mcpack', blob);
+    toast('Test pack downloaded: ' + short + '-test.mcpack');
+    return true;
+  }
+
   async function boot() {
+    /* the hash has to be read before the first selectItem writes the editor's own state into it */
+    const bootHash = String(location.hash || '');
     initViewer();
     buildOffsetSliders();
     buildCalibrationSliders();
@@ -1611,7 +1661,7 @@
     viewer.setUserOffset(state.offset);
     renderHotbar();
     await loadVanillaOnly();
-    await restoreUrlState();
+    if (!(await maybeBuildTestPack(bootHash))) await restoreUrlState(bootHash);
     requestAnimationFrame(frame);
     // expose a tiny test hook for automated checks
     window.FPP_APP = { state: state, viewer: viewer, selectItem: selectItem, loadPack: loadPack };
