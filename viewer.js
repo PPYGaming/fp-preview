@@ -411,6 +411,7 @@
   Viewer.prototype.clearLayers = function () {
     this.wieldPose = null;   // the off hand's wield pose belongs to the off item, not this one
     this.wieldDeclared = null;
+    this.wieldFromPack = false;
     this.armHiddenByItem = false;
     if (this.armMesh) this.armMesh.visible = this.armVisible;
     while (this.itemBone.children.length) this.itemBone.remove(this.itemBone.children[0]);
@@ -508,15 +509,24 @@
          * to the model's own bones. If the attachable names one and we have its values, apply it
          * here rather than inventing an offset. */
         const anims = (item.attachable && item.attachable.desc && item.attachable.desc.animations) || {};
-        const fpName = anims.wield_first_person || anims.wield
-          || (FPP.Vanilla3D && FPP.Vanilla3D.firstPersonAnimFor ? FPP.Vanilla3D.firstPersonAnimFor(item.identifier) : null);
-        const fp = fpName && FPP.Vanilla3D && FPP.Vanilla3D.animations
-          ? FPP.Vanilla3D.animations[fpName] : null;
+        const VAN = (FPP.Vanilla3D && FPP.Vanilla3D.animations) || {};
+        /* What the pack itself names for the first-person hold. Packs name it differently:
+         * wield / wield_first_person, or held_first_person, viewmodel, e3d_hold. */
+        let declared = anims.wield_first_person || anims.wield || null;
+        if (!declared) {
+          const k = Object.keys(anims).find((n) => typeof anims[n] === 'string'
+            && /^animation\./.test(anims[n])
+            && /wield|held_first_person|first_person|viewmodel|hold/i.test(n));
+          if (k) declared = anims[k];
+        }
+        /* the game's own hold stays the visual base when the pack's values are not readable here */
+        const fallback = (FPP.Vanilla3D && FPP.Vanilla3D.firstPersonAnimFor) ? FPP.Vanilla3D.firstPersonAnimFor(item.identifier) : null;
+        const fromPackPose = declared && VAN[declared] ? VAN[declared] : null;
+        const fp = fromPackPose || (fallback && VAN[fallback] ? VAN[fallback] : null);
         this.wieldPose = fp || null;      // applied with every pose update, see applyPose
-        /* what the pack itself names, whether or not we could read its values: the placement chip
-         * has to say which of the two it is instead of calling an unread animation missing */
-        this.wieldDeclared = fpName || null;
-        this.wieldAnimation = fp ? fpName : null;
+        this.wieldFromPack = !!fromPackPose;   // true only when the numbers we apply are the pack's own
+        this.wieldDeclared = declared || null; // named by the pack, readable here or not
+        this.wieldAnimation = fp ? (fromPackPose ? declared : fallback) : null;
       } else if (texture && texture.image && texture.image.width > 2 && !item.vanilla && FPP.Vanilla) {
         const mat = new THREE.MeshBasicMaterial({ map: texture, alphaTest: 0.35, transparent: true, depthWrite: false, side: THREE.DoubleSide });
         const built = FPP.Geometry.build(FPP.Vanilla.spriteGeo(0, 16), { material: mat, textureWidth: 16, textureHeight: 16 });
